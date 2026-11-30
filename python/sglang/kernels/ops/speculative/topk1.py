@@ -41,6 +41,7 @@ def _draft_topk1_partial_argmax_kernel(
 def _draft_topk1_finalize_kernel(
     partial_vals,
     partial_indices,
+    hot_token_id_ptr,
     topk_p,
     topk_index,
     positions,
@@ -49,6 +50,7 @@ def _draft_topk1_finalize_kernel(
     draft_token_column,
     num_splits: tl.constexpr,
     WRITE_DRAFT_TOKEN: tl.constexpr,
+    USE_HOT_TOKEN_MAP: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
@@ -62,6 +64,8 @@ def _draft_topk1_finalize_kernel(
 
     split = tl.argmax(vals, axis=0)
     index = tl.load(partial_indices + row * num_splits + split).to(tl.int64)
+    if USE_HOT_TOKEN_MAP:
+        index = tl.load(hot_token_id_ptr + index).to(tl.int64)
     tl.store(topk_index + row, index)
     tl.store(topk_p + row, 1.0)
     if WRITE_DRAFT_TOKEN:
@@ -76,6 +80,7 @@ def draft_topk1_postprocess(
     positions: torch.Tensor,
     draft_tokens: torch.Tensor | None = None,
     draft_token_column: int = 0,
+    hot_token_id: torch.Tensor | None = None,
 ):
     """Argmax draft logits for topk=1 and advance positions.
 
@@ -133,9 +138,11 @@ def draft_topk1_postprocess(
     # Dummy operand for the disabled draft-token slot: the pointer must be
     # valid even though the kernel never dereferences it (gated off by
     # WRITE_DRAFT_TOKEN).
+    use_hot_map = hot_token_id is not None
     _draft_topk1_finalize_kernel[(bs,)](
         partial_vals,
         partial_indices,
+        hot_token_id if use_hot_map else topk_index,
         topk_p,
         topk_index,
         positions,
@@ -144,6 +151,7 @@ def draft_topk1_postprocess(
         draft_token_column,
         num_splits,
         WRITE_DRAFT_TOKEN=write_draft_token,
+        USE_HOT_TOKEN_MAP=use_hot_map,
         BLOCK=triton.next_power_of_2(num_splits),
         num_warps=1,
     )

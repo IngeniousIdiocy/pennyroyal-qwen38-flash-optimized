@@ -115,3 +115,107 @@ def gather_spec_extras(
         BLOCK=block,
     )
     return topk_p, topk_index, bonus_tokens, hidden_states
+
+
+@triton.jit
+def _scatter_rows_kernel(
+    idx_ptr,
+    s0,
+    d0,
+    n0,
+    s1,
+    d1,
+    n1,
+    s2,
+    d2,
+    n2,
+    s3,
+    d3,
+    n3,
+    HAS1: tl.constexpr,
+    HAS2: tl.constexpr,
+    HAS3: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    cb = tl.program_id(1)
+    dst = tl.load(idx_ptr + row).to(tl.int64)
+    cols = cb * BLOCK + tl.arange(0, BLOCK)
+
+    m0 = cols < n0
+    v0 = tl.load(s0 + row * n0 + cols, mask=m0)
+    tl.store(d0 + dst * n0 + cols, v0.to(d0.dtype.element_ty), mask=m0)
+
+    if HAS1:
+        m1 = cols < n1
+        v1 = tl.load(s1 + row * n1 + cols, mask=m1)
+        tl.store(d1 + dst * n1 + cols, v1.to(d1.dtype.element_ty), mask=m1)
+
+    if HAS2:
+        m2 = cols < n2
+        v2 = tl.load(s2 + row * n2 + cols, mask=m2)
+        tl.store(d2 + dst * n2 + cols, v2.to(d2.dtype.element_ty), mask=m2)
+
+    if HAS3:
+        m3 = cols < n3
+        v3 = tl.load(s3 + row * n3 + cols, mask=m3)
+        tl.store(d3 + dst * n3 + cols, v3.to(d3.dtype.element_ty), mask=m3)
+
+
+def scatter_spec_extras(
+    indices: torch.Tensor,
+    output_tokens_buf: torch.Tensor,
+    bonus_tokens: torch.Tensor,
+    topk_p_buf: Optional[torch.Tensor] = None,
+    topk_p: Optional[torch.Tensor] = None,
+    topk_index_buf: Optional[torch.Tensor] = None,
+    topk_index: Optional[torch.Tensor] = None,
+    hidden_states_buf: Optional[torch.Tensor] = None,
+    hidden_states: Optional[torch.Tensor] = None,
+) -> None:
+    """Scatter spec extras into FutureMap buffers in a single fused Triton launch."""
+    indices = indices.contiguous()
+    m = indices.shape[0]
+    if m == 0:
+        return
+
+    s0 = bonus_tokens.contiguous()
+    n0 = _row_width(output_tokens_buf)
+    has1 = topk_p_buf is not None and topk_p is not None
+    has2 = topk_index_buf is not None and topk_index is not None
+    has3 = hidden_states_buf is not None and hidden_states is not None
+
+    s1 = topk_p.contiguous() if has1 else indices
+    d1 = topk_p_buf if has1 else indices
+    n1 = _row_width(topk_p_buf) if has1 else 1
+
+    s2 = topk_index.contiguous() if has2 else indices
+    d2 = topk_index_buf if has2 else indices
+    n2 = _row_width(topk_index_buf) if has2 else 1
+
+    s3 = hidden_states.contiguous() if has3 else indices
+    d3 = hidden_states_buf if has3 else indices
+    n3 = _row_width(hidden_states_buf) if has3 else 1
+
+    max_n = max(n0, n1 if has1 else 1, n2 if has2 else 1, n3 if has3 else 1)
+    block = min(1024, triton.next_power_of_2(max_n))
+    grid = (m, triton.cdiv(max_n, block))
+    _scatter_rows_kernel[grid](
+        indices,
+        s0,
+        output_tokens_buf,
+        n0,
+        s1,
+        d1,
+        n1,
+        s2,
+        d2,
+        n2,
+        s3,
+        d3,
+        n3,
+        HAS1=has1,
+        HAS2=has2,
+        HAS3=has3,
+        BLOCK=block,
+    )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 
 import torch
 import triton
@@ -290,6 +291,17 @@ def fused_qkvzba_split_reshape_cat_contiguous(
     """
     batch, seq_len = mixed_qkvz.shape[0], 1
     qkv_dim_t = num_heads_qk * head_qk * 2 + num_heads_v * head_v
+    if (
+        batch <= 4
+        and mixed_qkvz.is_contiguous()
+        and mixed_ba.is_contiguous()
+        and os.environ.get("SGLANG_SM120_ZERO_COPY_QKVZBA", "1") == "1"
+    ):
+        mixed_qkv = mixed_qkvz[:, :qkv_dim_t]
+        z = mixed_qkvz[:, qkv_dim_t:].view(batch, num_heads_v, head_v)
+        b = mixed_ba[:, :num_heads_v]
+        a = mixed_ba[:, num_heads_v:]
+        return mixed_qkv, z, b, a
     mixed_qkv = torch.empty(
         [batch * seq_len, qkv_dim_t],
         dtype=mixed_qkvz.dtype,

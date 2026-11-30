@@ -83,6 +83,7 @@ def _layer_norm_fwd_1pass_kernel(
     stride_x_row,  # how much to increase the pointer when moving by 1 row
     stride_y_row,
     stride_z_row,
+    stride_z_tok,
     M,  # number of rows in X
     N: tl.constexpr,  # number of columns in X
     eps,  # epsilon to avoid division by zero
@@ -94,6 +95,8 @@ def _layer_norm_fwd_1pass_kernel(
     IS_RMS_NORM: tl.constexpr,
     ACTIVATION: tl.constexpr,
     USE_GDC: tl.constexpr = False,
+    STRIDED_Z_3D: tl.constexpr = False,
+    Z_HEADS: tl.constexpr = 1,
 ):
     if USE_GDC:
         tl.extra.cuda.gdc_wait()
@@ -123,7 +126,11 @@ def _layer_norm_fwd_1pass_kernel(
     x = tl.load(X_base, mask=mask, other=0.0).to(tl.float32)
 
     if HAS_Z and not NORM_BEFORE_GATE:
-        Z_base = Z + rows[:, None] * stride_z_row + col_offsets
+        if STRIDED_Z_3D:
+            z_row_off = (rows // Z_HEADS)[:, None] * stride_z_tok + (rows % Z_HEADS)[:, None] * stride_z_row
+        else:
+            z_row_off = rows[:, None] * stride_z_row
+        Z_base = Z + z_row_off + col_offsets
         z = tl.load(Z_base, mask=mask, other=0.0).to(tl.float32)
         if ACTIVATION == "swish" or ACTIVATION == "silu":
             x *= z * tl.sigmoid(z)
@@ -169,7 +176,11 @@ def _layer_norm_fwd_1pass_kernel(
     y = x_hat * w[None, :] + b[None, :] if HAS_BIAS else x_hat * w[None, :]
 
     if HAS_Z and NORM_BEFORE_GATE:
-        Z_base = Z + rows[:, None] * stride_z_row + col_offsets
+        if STRIDED_Z_3D:
+            z_row_off = (rows // Z_HEADS)[:, None] * stride_z_tok + (rows % Z_HEADS)[:, None] * stride_z_row
+        else:
+            z_row_off = rows[:, None] * stride_z_row
+        Z_base = Z + z_row_off + col_offsets
         z = tl.load(Z_base, mask=mask, other=0.0).to(tl.float32)
         if ACTIVATION == "swish" or ACTIVATION == "silu":
             y *= z * tl.sigmoid(z)
@@ -223,9 +234,20 @@ def _layer_norm_fwd(
     assert N % group_size == 0
     ngroups = N // group_size
     assert x.stride(-1) == 1
+    strided_z_3d = False
+    z_heads = 1
+    stride_z_row = 0
+    stride_z_tok = 0
     if z is not None:
         assert z.stride(-1) == 1
-        assert z.shape == (M, N)
+        if z.dim() == 3 and z.shape[0] * z.shape[1] == M and z.shape[2] == N:
+            strided_z_3d = True
+            z_heads = z.shape[1]
+            stride_z_tok = z.stride(0)
+            stride_z_row = z.stride(1)
+        else:
+            assert z.shape == (M, N)
+            stride_z_row = z.stride(0)
     assert weight.shape == (N,)
     assert weight.stride(-1) == 1
     if bias is not None:
@@ -280,7 +302,8 @@ def _layer_norm_fwd(
             rstd,
             x.stride(0),
             out.stride(0),
-            z.stride(0) if z is not None else 0,
+            stride_z_row,
+            stride_z_tok,
             M,
             group_size,
             eps,
@@ -292,6 +315,8 @@ def _layer_norm_fwd(
             IS_RMS_NORM=is_rms_norm,
             num_warps=num_warps,
             ACTIVATION=activation,
+            STRIDED_Z_3D=strided_z_3d,
+            Z_HEADS=z_heads,
             **pdl_kwargs,
         )
     return out, mean, rstd
@@ -321,10 +346,19 @@ def rms_norm_gated(
     if x.stride(-1) != 1:
         x = x.contiguous()
     if z is not None:
-        assert z.shape == x_shape_og
-        z = z.reshape(-1, z.shape[-1])
-        if z.stride(-1) != 1:
-            z = z.contiguous()
+        if (
+            z.dim() == 3
+            and not z.is_contiguous()
+            and z.stride(-1) == 1
+            and z.shape[0] * z.shape[1] == x.shape[0]
+            and z.shape[2] == x.shape[1]
+        ):
+            pass  # 3D strided z handled directly in _layer_norm_fwd without copy
+        else:
+            assert z.shape == x_shape_og
+            z = z.reshape(-1, z.shape[-1])
+            if z.stride(-1) != 1:
+                z = z.contiguous()
     weight = weight.contiguous()
     if bias is not None:
         bias = bias.contiguous()

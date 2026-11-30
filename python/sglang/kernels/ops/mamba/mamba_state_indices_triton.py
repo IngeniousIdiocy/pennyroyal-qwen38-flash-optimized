@@ -1,18 +1,6 @@
-"""Fused replay-prep state-indices kernel for the mamba cuda-graph path.
+"""Fused replay-prep state-indices kernel for the mamba cuda-graph path."""
 
-``MambaAttnBackendBase._replay_metadata`` refreshes the captured per-bs
-``state_indices_list`` buffer before every cuda-graph replay. The reference
-form is a chain of dispatched aten ops whose host cost shows up in the bs=1
-MTP inter-phase seam:
-
-    req_pool_indices[valid_bs:] = 0             # zero padded rows (side effect)
-    mamba_indices = mapping[req_pool_indices]   # get_mamba_indices gather
-    mamba_indices = translate(mamba_indices)    # identity for the static pool
-    mamba_indices[valid_bs:] = -1               # padding sentinel
-    state_indices[:total_bs].copy_(mamba_indices)
-
-This module fuses that chain into a single launch.
-"""
+from typing import Optional
 
 import torch
 import triton
@@ -24,8 +12,11 @@ def _fused_replay_state_indices_kernel(
     req_pool_indices_ptr,  # (total_bs,) int64 — static replay buffer
     mamba_map_ptr,  # (req_pool_size,) int32 — req_index_to_mamba_index_mapping
     out_ptr,  # (total_bs,) int32 — state_indices_list[bs - 1]
+    track_src_ptr,  # (total_bs,) int64 — optional mamba_track_indices
+    track_dst_ptr,  # (total_bs,) int64 — optional mamba_track_indices_buf
     valid_bs,
     total_bs,
+    HAS_TRACK: tl.constexpr,
     BS_UPPER: tl.constexpr,
 ):
     offs = tl.arange(0, BS_UPPER)
@@ -35,11 +26,11 @@ def _fused_replay_state_indices_kernel(
     idx = tl.load(mamba_map_ptr + req, mask=valid, other=0)
     out_val = tl.where(valid, idx.to(tl.int32), -1)
     tl.store(out_ptr + offs, out_val, mask=in_range)
-    # Preserve the reference chain's side effect: padded rows of the static
-    # req_pool_indices buffer are zeroed so captured kernels that gather
-    # with them stay in-bounds.
     zeros = tl.zeros([BS_UPPER], dtype=req.dtype)
     tl.store(req_pool_indices_ptr + offs, zeros, mask=in_range & (~valid))
+    if HAS_TRACK:
+        tv = tl.load(track_src_ptr + offs, mask=in_range, other=0)
+        tl.store(track_dst_ptr + offs, tv.to(track_dst_ptr.dtype.element_ty), mask=in_range)
 
 
 def fused_replay_state_indices(
@@ -49,27 +40,22 @@ def fused_replay_state_indices(
     out_state_indices: torch.Tensor,
     valid_bs: int,
     total_bs: int,
+    track_src: Optional[torch.Tensor] = None,
+    track_dst: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
-    """Fill the captured replay state-indices buffer in one launch.
-
-    Mapping gather + padding sentinel + store into ``out_state_indices``, plus
-    the reference chain's side effect of zeroing the padded rows of
-    ``req_pool_indices``. Rows ``[valid_bs, total_bs)`` are padding: they get
-    the ``-1`` sentinel (mamba kernels skip ``state_idx < 0``) and their
-    ``req_pool_indices`` entries are zeroed.
-
-    Callers must supply an identity virtual->physical mapping (the static
-    hybrid pool); the unified pool's allocator translate is not a flat table
-    gather and has to take the reference chain.
-
-    Returns the filled ``out_state_indices[:total_bs]`` view.
-    """
+    """Fill the captured replay state-indices buffer (and optional track buf) in one launch."""
+    has_track = track_src is not None and track_dst is not None
+    ts = track_src if has_track else req_pool_indices
+    td = track_dst if has_track else req_pool_indices
     _fused_replay_state_indices_kernel[(1,)](
         req_pool_indices,
         mamba_index_mapping,
         out_state_indices,
+        ts,
+        td,
         valid_bs,
         total_bs,
+        HAS_TRACK=has_track,
         BS_UPPER=triton.next_power_of_2(total_bs),
     )
     return out_state_indices[:total_bs]

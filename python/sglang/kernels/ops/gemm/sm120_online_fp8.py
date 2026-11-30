@@ -501,11 +501,13 @@ def _rowwise_fp8_gemv_kernel(
             x_ptr + rows_m[:, None] * stride_xm + columns_k[None, :] * stride_xk,
             mask=mask_m[:, None] & mask_k[None, :],
             other=0.0,
+            eviction_policy="evict_last",
         )
         weight = tl.load(
             weight_ptr + rows_n[:, None] * stride_wn + columns_k[None, :] * stride_wk,
             mask=mask_n[:, None] & mask_k[None, :],
             other=0.0,
+            eviction_policy="evict_first",
         ).to(x_ptr.dtype.element_ty)
         accumulator += tl.dot(x, tl.trans(weight), out_dtype=tl.float32)
     scale = tl.load(scale_ptr + rows_n, mask=mask_n, other=0.0)

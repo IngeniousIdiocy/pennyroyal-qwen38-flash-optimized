@@ -30,15 +30,29 @@ def gptq_marlin_repack(
     size_k: int,
     size_n: int,
     num_bits: int,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     pack_factor = 32 // num_bits
 
-    # Allocate output tensor
-    out = torch.empty(
-        (size_k // _TILE_SIZE, size_n * _TILE_SIZE // pack_factor),
-        dtype=b_q_weight.dtype,
-        device=b_q_weight.device,
-    )
+    output_shape = (size_k // _TILE_SIZE, size_n * _TILE_SIZE // pack_factor)
+    if out is None:
+        out = torch.empty(
+            output_shape,
+            dtype=b_q_weight.dtype,
+            device=b_q_weight.device,
+        )
+    elif (
+        out.shape != output_shape
+        or out.dtype != b_q_weight.dtype
+        or out.device != b_q_weight.device
+        or not out.is_contiguous()
+    ):
+        raise ValueError(
+            "gptq_marlin_repack output must be contiguous and match "
+            f"shape={output_shape}, dtype={b_q_weight.dtype}, "
+            f"device={b_q_weight.device}; got shape={tuple(out.shape)}, "
+            f"dtype={out.dtype}, device={out.device}, contiguous={out.is_contiguous()}"
+        )
 
     module = _jit_gptq_marlin_repack_module()
     module.gptq_marlin_repack(b_q_weight, perm, out, size_k, size_n, num_bits)
