@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import gc
+import mmap
+import os
 import threading
+import time
+
+import numpy as np
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
+from queue import SimpleQueue
 
 import torch
 import triton
@@ -23,14 +30,11 @@ from torch import nn
 
 from ._io import PageReader
 from .config import SSDStreamConfig
+from .cuda_signal import StreamHostSignal
 
-# Staging capacity is a row budget, not a byte budget: a lookup requests one
-# row per token and ngram head, so the dtype's element size decides how many
-# bytes those rows need. _STAGING_MIB is the FP8 (one-byte element) budget and
-# scales with the storage element size, which keeps the row capacity identical
-# for BF16 tables instead of halving it and rejecting default prefill lookups.
-_STAGING_MIB = 16
-_STAGING_SLOTS = 2
+# Staging capacity scales with element size while preserving 4 slots for overlap.
+_STAGING_MIB = 32
+_STAGING_SLOTS = 4
 
 
 @triton.jit
@@ -63,14 +67,15 @@ def _copy_ple_staged_rows_kernel(
 class _GatherTicket:
     def __init__(
         self,
-        future: Future,
+        future: Future | None,
         stream: torch.cuda.Stream,
     ) -> None:
         self.future = future
         self.stream = stream
 
     def wait_for_launch(self) -> None:
-        self.future.result()
+        if self.future is not None:
+            self.future.result()
 
     def enqueue_consumer_wait(self, consumer_stream: torch.cuda.Stream) -> None:
         consumer_stream.wait_stream(self.stream)
@@ -83,6 +88,7 @@ class _StagingSlot:
         row_nbytes: int,
         storage_dtype: torch.dtype,
         embedding_dim: int,
+        graph_overlap: bool,
     ) -> None:
         self.ids_cpu = torch.empty(
             capacity_rows, dtype=torch.long, device="cpu", pin_memory=True
@@ -101,6 +107,12 @@ class _StagingSlot:
         self.ids_ready = torch.cuda.Event()
         self.gpu_done = torch.cuda.Event()
         self.future: Future | None = None
+        self.host_signal = StreamHostSignal() if graph_overlap else None
+        self.graph_pending = False
+        self.graph_done = threading.Event()
+        self.graph_error: BaseException | None = None
+        self.graph_row_count = 0
+        self.graph_generation = 0
 
 
 class SSDStreamEmbedding(VocabParallelEmbedding):
@@ -181,9 +193,26 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
         self.backing_path = str(table.path)
         self._table_sha256 = table.sha256
         self._table_nbytes = table.nbytes
+        self._table_row_start = int(table.row_start)
+        self._tp_start = int(tp_start)
+        self._tp_end = int(tp_end)
+        self._local_rows = int(tp_end - tp_start)
+        self._ram_table_enabled = (
+            os.environ.get("SGLANG_SSD_STREAM_RAM_TABLE", "1") != "0"
+        )
+        self._ram_hugepage = (
+            os.environ.get("SGLANG_SSD_STREAM_RAM_HUGEPAGE", "1") != "0"
+        )
+        self._ram_mmap: mmap.mmap | None = None
+        self._ram_view: np.ndarray | None = None
+        self._ram_loaded = False
+        self._ram_load_lock = threading.Lock()
         self.register_buffer("weight_scale", embedding.weight_scale, persistent=True)
         del embedding.weight
 
+        self._graph_overlap = os.environ.get(
+            "SGLANG_SSD_STREAM_GRAPH_OVERLAP", "0"
+        ) == "1"
         staging_budget_nbytes = _STAGING_MIB * 1024**2 * self._element_size
         staging_nbytes = max(self._row_nbytes, staging_budget_nbytes)
         self._staging_capacity_rows = staging_nbytes // self._row_nbytes
@@ -193,6 +222,7 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
                 self._row_nbytes,
                 self._storage_dtype,
                 self.embedding_dim,
+                self._graph_overlap,
             )
             for _ in range(_STAGING_SLOTS)
         ]
@@ -202,6 +232,16 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             max_workers=1,
             thread_name_prefix=f"ssd-stream-{ple_layer_index}",
         )
+        self._graph_queue: SimpleQueue[_StagingSlot | None] | None = None
+        self._graph_worker: threading.Thread | None = None
+        if self._graph_overlap:
+            self._graph_queue = SimpleQueue()
+            self._graph_worker = threading.Thread(
+                target=self._graph_worker_main,
+                name=f"ssd-graph-stream-{ple_layer_index}",
+                daemon=True,
+            )
+            self._graph_worker.start()
         self._reader = PageReader(
             self.backing_path,
             self._row_nbytes,
@@ -209,11 +249,27 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             tp_start,
             tp_end,
         )
+        if self._graph_overlap:
+            current_stream = torch.cuda.current_stream()
+            with torch.cuda.stream(current_stream):
+                for slot in self._slots:
+                    generation = slot.host_signal.next_generation()
+                    slot.host_signal.publish(generation)
+                    slot.host_signal.enqueue_wait(current_stream, generation)
+            current_stream.synchronize()
+        self._telemetry_every = max(
+            0, int(os.environ.get("SGLANG_SSD_STREAM_LOG_EVERY", "0"))
+        )
+        self._telemetry_gathers = 0
+        self._telemetry_rows = 0
+        self._telemetry_pages = 0
+        self._telemetry_io_ns = 0
+        self._telemetry_total_ns = 0
         self._block_d = triton.next_power_of_2(self.embedding_dim)
         logger.info(
             "SSD Stream enabled: backing=%s sha256=%s size=%.2f GiB "
             "staging_slots=%d staging_per_slot=%.2f MiB capacity=%d rows "
-            "page_pool=32.00 MiB registered_buffers=%s",
+            "page_pool=32.00 MiB registered_buffers=%s graph_overlap=%s",
             self.backing_path,
             self._table_sha256,
             self._table_nbytes / 1024**3,
@@ -221,7 +277,27 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             self._staging_capacity_rows * self._row_nbytes / 1024**2,
             self._staging_capacity_rows,
             self._reader.registered_buffers,
+            self._graph_overlap,
         )
+
+    def _record_stats(self, stats) -> None:
+        if not self._telemetry_every:
+            return
+        self._telemetry_gathers += 1
+        self._telemetry_rows += stats.valid_rows
+        self._telemetry_pages += stats.unique_pages
+        self._telemetry_io_ns += stats.io_ns
+        self._telemetry_total_ns += stats.total_ns
+        if self._telemetry_gathers % self._telemetry_every == 0:
+            logger.info(
+                "SSD Stream I/O: gathers=%d rows=%d pages=%d "
+                "mean_io_us=%.1f mean_total_us=%.1f",
+                self._telemetry_gathers,
+                self._telemetry_rows,
+                self._telemetry_pages,
+                self._telemetry_io_ns / self._telemetry_gathers / 1e3,
+                self._telemetry_total_ns / self._telemetry_gathers / 1e3,
+            )
 
     def allocate_output(
         self, shape: tuple[int, ...], device: torch.device
@@ -238,31 +314,232 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
         with self._slot_lock:
             slot = self._slots[self._next_slot]
             self._next_slot = (self._next_slot + 1) % len(self._slots)
+            if slot.graph_pending:
+                slot.graph_done.wait()
+                slot.graph_pending = False
+                if slot.graph_error is not None:
+                    error = slot.graph_error
+                    slot.graph_error = None
+                    raise error
+                slot.gpu_done.synchronize()
             if slot.future is not None:
                 slot.future.result()
                 slot.gpu_done.synchronize()
                 slot.future = None
             return slot
 
-    def _stage_rows_and_launch(
+    def _graph_worker_main(self) -> None:
+        queue = self._graph_queue
+        if queue is None:
+            return
+        while True:
+            slot = queue.get()
+            if slot is None:
+                return
+            try:
+                self._stage_rows_and_publish(
+                    slot,
+                    slot.graph_row_count,
+                    slot.graph_generation,
+                )
+            except BaseException as error:
+                slot.graph_error = error
+            finally:
+                slot.graph_done.set()
+
+    @staticmethod
+    def _mem_snapshot() -> str:
+        info = {}
+        try:
+            with open("/proc/meminfo", "r") as f:
+                for line in f:
+                    for key in ("MemAvailable:", "AnonPages:", "AnonHugePages:", "Cached:"):
+                        if line.startswith(key):
+                            info[key[:-1]] = int(line.split()[1]) / (1024 * 1024)
+        except OSError:
+            pass
+        vm_hwm = 0.0
+        try:
+            with open("/proc/self/status", "r") as f:
+                for line in f:
+                    if line.startswith("VmHWM:"):
+                        vm_hwm = int(line.split()[1]) / (1024 * 1024)
+                        break
+        except OSError:
+            pass
+        return (
+            f"MemAvail={info.get('MemAvailable', -1):.2f}GiB "
+            f"Anon={info.get('AnonPages', -1):.2f}GiB "
+            f"AnonHuge={info.get('AnonHugePages', -1):.2f}GiB "
+            f"Cached={info.get('Cached', -1):.2f}GiB "
+            f"VmHWM={vm_hwm:.2f}GiB"
+        )
+
+    def _ensure_ram_table_loaded(self) -> None:
+        if self._ram_loaded or not self._ram_table_enabled:
+            return
+        with self._ram_load_lock:
+            if self._ram_loaded:
+                return
+            gc.collect()
+            local_nbytes = self._local_rows * self._row_nbytes
+            file_offset = (self._tp_start - self._table_row_start) * self._row_nbytes
+            logger.info(
+                "SSD Stream RAM table: deferred load begin (%.2f GiB, hugepage=%s) [%s]",
+                local_nbytes / 1024**3,
+                self._ram_hugepage,
+                self._mem_snapshot(),
+            )
+            t0 = time.perf_counter()
+            buf = mmap.mmap(
+                -1,
+                local_nbytes,
+                flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS,
+                prot=mmap.PROT_READ | mmap.PROT_WRITE,
+            )
+            if self._ram_hugepage and hasattr(mmap, "MADV_HUGEPAGE"):
+                try:
+                    buf.madvise(mmap.MADV_HUGEPAGE)
+                except OSError as exc:
+                    logger.warning("SSD Stream RAM table: MADV_HUGEPAGE failed: %s", exc)
+            mv = memoryview(buf)
+            chunk_bytes = 64 * 1024 * 1024
+            drop_interval = 256 * 1024 * 1024
+            last_drop_off = file_offset
+            fd = os.open(self.backing_path, os.O_RDONLY)
+            try:
+                if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_SEQUENTIAL"):
+                    try:
+                        os.posix_fadvise(fd, file_offset, local_nbytes, os.POSIX_FADV_SEQUENTIAL)
+                    except OSError:
+                        pass
+                os.lseek(fd, file_offset, os.SEEK_SET)
+                with os.fdopen(fd, "rb", buffering=0) as f:
+                    fd = -1
+                    pos = 0
+                    while pos < local_nbytes:
+                        end = min(pos + chunk_bytes, local_nbytes)
+                        n = f.readinto(mv[pos:end])
+                        if not n:
+                            raise EOFError(
+                                f"unexpected EOF reading PLE RAM table at {pos}/{local_nbytes}"
+                            )
+                        pos += n
+                        cur_file_off = file_offset + pos
+                        if (
+                            hasattr(os, "posix_fadvise")
+                            and hasattr(os, "POSIX_FADV_DONTNEED")
+                            and (cur_file_off - last_drop_off) >= drop_interval
+                        ):
+                            try:
+                                os.posix_fadvise(
+                                    f.fileno(),
+                                    last_drop_off,
+                                    cur_file_off - last_drop_off,
+                                    os.POSIX_FADV_DONTNEED,
+                                )
+                            except OSError:
+                                pass
+                            last_drop_off = cur_file_off
+                    if (
+                        hasattr(os, "posix_fadvise")
+                        and hasattr(os, "POSIX_FADV_DONTNEED")
+                        and (file_offset + pos) > last_drop_off
+                    ):
+                        try:
+                            os.posix_fadvise(
+                                f.fileno(),
+                                last_drop_off,
+                                (file_offset + pos) - last_drop_off,
+                                os.POSIX_FADV_DONTNEED,
+                            )
+                        except OSError:
+                            pass
+            finally:
+                mv.release()
+                if fd >= 0:
+                    os.close(fd)
+            self._ram_mmap = buf
+            self._ram_view = np.frombuffer(buf, dtype=np.uint8).reshape(
+                self._local_rows, self._row_nbytes
+            )
+            self._ram_loaded = True
+            # Release NVMe PageReader 32 MiB page pool once resident in RAM.
+            self._reader = None
+            elapsed = time.perf_counter() - t0
+            logger.info(
+                "SSD Stream RAM table: loaded %.2f GiB in %.2fs (%.2f GB/s) [%s]",
+                local_nbytes / 1024**3,
+                elapsed,
+                (local_nbytes / 1e9) / max(elapsed, 1e-6),
+                self._mem_snapshot(),
+            )
+
+    def _gather_from_ram(self, ids_np: np.ndarray, out_np: np.ndarray) -> None:
+        ram_view = self._ram_view
+        assert ram_view is not None
+        tp_start = self._tp_start
+        tp_end = self._tp_end
+        if ids_np.size == 0:
+            return
+        # Fast path: check min/max to avoid allocating a boolean mask when all IDs are in range.
+        id_min = int(ids_np.min())
+        id_max = int(ids_np.max())
+        if id_min >= tp_start and id_max < tp_end:
+            local_ids = ids_np if tp_start == 0 else (ids_np - tp_start)
+            np.take(ram_view, local_ids, axis=0, out=out_np)
+        else:
+            valid = (ids_np >= tp_start) & (ids_np < tp_end)
+            local_ids = np.where(valid, ids_np - tp_start, 0)
+            np.take(ram_view, local_ids, axis=0, out=out_np)
+            out_np[~valid] = 0
+
+    def _stage_rows(self, slot: _StagingSlot, row_count: int) -> None:
+        if os.environ.get("SGLANG_SSD_STREAM_SPIN_POLL", "1" if self._ram_table_enabled else "0") == "1":
+            ev = slot.ids_ready
+            for _ in range(400):
+                if ev.query():
+                    break
+            else:
+                ev.synchronize()
+        else:
+            slot.ids_ready.synchronize()
+        if self._ram_loaded:
+            t0 = time.perf_counter_ns() if self._telemetry_every else 0
+            self._gather_from_ram(
+                slot.ids_numpy[:row_count],
+                slot.rows_numpy[:row_count],
+            )
+            if self._telemetry_every:
+                dt = time.perf_counter_ns() - t0
+                self._telemetry_gathers += 1
+                self._telemetry_rows += row_count
+                self._telemetry_io_ns += dt
+                self._telemetry_total_ns += dt
+                if self._telemetry_gathers % self._telemetry_every == 0:
+                    logger.info(
+                        "SSD Stream RAM I/O: gathers=%d rows=%d mean_gather_us=%.1f",
+                        self._telemetry_gathers,
+                        self._telemetry_rows,
+                        self._telemetry_io_ns / self._telemetry_gathers / 1e3,
+                    )
+            return
+        if self._reader is None:
+            raise RuntimeError("SSD Stream page reader is unavailable")
+        stats = self._reader.gather(
+            slot.ids_numpy[:row_count],
+            slot.rows_numpy[:row_count],
+        )
+        self._record_stats(stats)
+
+    def _launch_staged_rows(
         self,
         slot: _StagingSlot,
         row_count: int,
         output: torch.Tensor,
         stream: torch.cuda.Stream,
-        device: torch.device,
         completion_event: torch.cuda.Event | None,
     ) -> torch.cuda.Event:
-        torch.cuda.set_device(device)
-        slot.ids_ready.synchronize()
-
-        if self._reader is None:
-            raise RuntimeError("SSD Stream page reader is unavailable")
-        self._reader.gather(
-            slot.ids_numpy[:row_count],
-            slot.rows_numpy[:row_count],
-        )
-
         with torch.cuda.stream(stream):
             _copy_ple_staged_rows_kernel[(row_count,)](
                 slot.rows_weight.data_ptr(),
@@ -276,6 +553,37 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
                 completion_event.record(stream)
         return slot.gpu_done
 
+    def _stage_rows_and_launch(
+        self,
+        slot: _StagingSlot,
+        row_count: int,
+        output: torch.Tensor,
+        stream: torch.cuda.Stream,
+        device: torch.device,
+        completion_event: torch.cuda.Event | None,
+    ) -> torch.cuda.Event:
+        torch.cuda.set_device(device)
+        self._stage_rows(slot, row_count)
+        return self._launch_staged_rows(
+            slot, row_count, output, stream, completion_event
+        )
+
+    def _stage_rows_and_publish(
+        self,
+        slot: _StagingSlot,
+        row_count: int,
+        generation: int,
+    ) -> None:
+        try:
+            self._stage_rows(slot, row_count)
+        except BaseException:
+            # Always release the one-warp waiter so an I/O error cannot wedge
+            # the GPU.  Slot reuse re-raises the worker's stored exception.
+            slot.rows_raw[:row_count].zero_()
+            raise
+        finally:
+            slot.host_signal.publish(generation)
+
     def begin_gather(
         self,
         input_ids: torch.Tensor,
@@ -284,11 +592,14 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
         stream: torch.cuda.Stream,
         producer_stream: torch.cuda.Stream,
         completion_event: torch.cuda.Event | None = None,
+        graph_overlap: bool = False,
     ) -> _GatherTicket:
         if get_is_capture_mode():
             raise RuntimeError(
                 "SSD Stream I/O must be prepared outside CUDA graph capture"
             )
+        if self._ram_table_enabled and not self._ram_loaded:
+            self._ensure_ram_table_loaded()
         row_count = input_ids.numel()
         if row_count > self._staging_capacity_rows:
             raise RuntimeError(
@@ -317,6 +628,25 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             slot.ids_cpu[:row_count].copy_(flat_ids, non_blocking=True)
             slot.ids_ready.record(stream)
         flat_ids.record_stream(stream)
+        if graph_overlap and self._graph_overlap:
+            signal = slot.host_signal
+            generation = signal.next_generation()
+            with torch.cuda.stream(stream):
+                signal.enqueue_wait(stream, generation)
+            self._launch_staged_rows(
+                slot,
+                row_count,
+                out.reshape(row_count, self.embedding_dim),
+                stream,
+                completion_event,
+            )
+            slot.graph_row_count = row_count
+            slot.graph_generation = generation
+            slot.graph_error = None
+            slot.graph_done.clear()
+            slot.graph_pending = True
+            self._graph_queue.put(slot)
+            return _GatherTicket(None, stream)
         future = self._executor.submit(
             self._stage_rows_and_launch,
             slot,
