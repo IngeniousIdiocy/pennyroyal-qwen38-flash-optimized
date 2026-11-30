@@ -7,37 +7,67 @@
 
 # Penny Royal — Qwen3.8-Flash-Optimized
 
-**The fastest inference stack for Qwen3.8-Flash-Next (NVFP4) on a single NVIDIA RTX PRO 6000 Blackwell (96 GB, SM120). Period.**
+**The fastest public native-MTP (`W4`) NVFP4 inference stack for Qwen3.8-Flash-Next on a single NVIDIA RTX PRO 6000 Blackwell (96 GB, SM120) — and the fastest Penny Royal `v3.1.7` runtime as of November 30, 2026.**
 
-Built on upstream [Penny Royal `v3.1.7`](https://github.com/jpezzulli/sglang-rtxpro6000) (`ed41c9dd0f`), this runtime replaces the decode, MoE, sparse-attention, and multimodal hot paths with purpose-built **SM120 Blackwell CUDA kernels**, **in-place Marlin NVFP4 weight repacking**, **GPU-cached multimodal MRoPE**, and an optional **deferred pageable-RAM PLE table** for 64 GB host machines — while preserving full upstream compatibility (524K context, FP8 KV cache, HiCache + NIXL, FR-Spec, OpenAI and Anthropic / Claude Code APIs) and **verified logprob parity** against unmodified Penny Royal `v3.1.7`.
+Built on upstream [Penny Royal `v3.1.7`](https://github.com/jpezzulli/sglang-rtxpro6000) (`ed41c9dd0f`), this runtime replaces the decode, MoE, sparse-attention, and multimodal hot paths with purpose-built **SM120 Blackwell CUDA kernels**, **in-place Marlin NVFP4 weight repacking**, **GPU-cached multimodal MRoPE**, and an optional **deferred pageable-RAM PLE table** for 64 GB host machines — while preserving full upstream compatibility (524K context, FP8 KV cache, HiCache + NIXL, FR-Spec, OpenAI and Anthropic / Claude Code APIs, vision) and **verified cross-build logprob parity** against unmodified Penny Royal `v3.1.7`.
 
-### At a Glance (Single NVIDIA RTX PRO 6000 Blackwell, 96 GB, Native NEXTN MTP-3)
+### At a Glance (Single NVIDIA RTX PRO 6000 Blackwell, 96 GB, Native NEXTN MTP-3 `W4`, Stock Checkpoint Head)
 
-- **Up to `405.8 tok/s` coding (`8.00 ms/round`, `99.0%` GPU utilization)** — **+36.7% to +40.9% faster** than unmodified Penny Royal `v3.1.7`, with zero extra draft models required.
+- **`8.00 ms/round` decode (`399.7–405.8 tok/s` coding, `99.0%` GPU utilization)** — **+36.7% to +40.9% faster** than unmodified Penny Royal `v3.1.7` (`11.20 ms/round`), with zero extra draft models or custom-trained heads required.
 - **`353.1 tok/s` code and `319.2 tok/s` prose at 100K context** — **+39.0% to +46.3% faster** than stock `v3.1.7`, with `9,809 tok/s` cold prefill and **3/3 (100%)** needle recall at 10% / 50% / 90% depth.
 - **`405.0 tok/s` cached multi-image multimodal decode (`99.0%` GPU utilization, `8.33 ms/round`)** — **+77.1% faster** than stock `v3.1.7` (`228.7 tok/s`, `65.5%` GPU).
-- **`920,448` FP8 KV cache tokens on one 96 GB card (`3.82×` stock `v3.1.7`'s `240,832`)** — in-place Marlin NVFP4 weight repacking reclaims **9.39 GB of VRAM** (`69.97 GB` vs `79.36 GB`), fitting **3.5× full 262K contexts** concurrently on a single GPU.
+- **`920,448` FP8 KV cache tokens on one 96 GB card (`3.82×` stock `v3.1.7`'s `240,832`)** — in-place Marlin NVFP4 weight repacking reclaims **9.39 GB of VRAM** (`69.97 GB` vs `79.36 GB`), fitting **3.5× concurrent 262K contexts** on a single GPU.
 - **Verified accuracy (`0` parity failures):** Direct cross-build logprob verification against unmodified Penny Royal `v3.1.7` passes all gates (`255/256` exact token match at 48K MTP, `|ΔNLL| = 0.0013` at 48K, zero precision downgrades).
 - **64 GB host-RAM friendly:** Deferred pageable-RAM PLE table loads the full 47.68 GiB embedding table after CUDA graph capture with `0 B` swap and CUDA-graph-overlapped spin-poll prefetching — zero NVMe I/O stalls during decode.
 
 ---
 
-## Why This Is #1: Competitive Landscape (Qwen3.8-Flash-Next on 1× RTX PRO 6000 Blackwell)
+## Competitive Landscape as of November 30, 2026 (1× RTX PRO 6000 Blackwell)
 
-Every published single-GPU inference stack for Qwen3.8-Flash-Next on RTX PRO 6000 Blackwell is listed below from its primary source:
+The ecosystem for running Qwen3.8-Flash-Next on a single RTX PRO 6000 Blackwell spans mainstream runtimes, small specialist forks, and from-scratch Rust/Zig/C++ CUDA engines. Every entry below is taken directly from primary-source repository benchmarks and receipts as of **November 30, 2026**, including low-star community projects (`0★–42★`).
 
-| Inference Stack | Single-Request Decode (C=1) | Long Context (32K–100K+) | Multimodal Decode (2 PNGs) | FP8 KV Pool (96 GB GPU) | Quant / Speculation | Primary Source |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Penny Royal Qwen3.8-Flash-Optimized (this repo)** | **`399.7–405.8 tok/s`** code (`8.00 ms/rd`) · **`296.2–317.2 tok/s`** reasoning · **`257.2 tok/s`** prose | **`353.1 tok/s`** code / **`319.2 tok/s`** prose @ **100K** (`9,809 tok/s` prefill, 3/3 needles) | **`339.4–405.0 tok/s`** (`8.17–8.33 ms/rd`, **`99.0%` GPU**) | **`920,448 tokens`** (`69.97 GB` target VRAM) | NVFP4 + rowwise FP8 + native NEXTN MTP-3 (FR-Spec) | Head-to-head table below |
-| **Stock Penny Royal `v3.1.7` (native NEXTN MTP)** | `283.7–293.3 tok/s` code (`11.20 ms/rd`) · `221.9 tok/s` reasoning · `195.3 tok/s` prose *(upstream mixed suite: `197.9` mean / `252.8` code / `345.3` peak)* | `254.0 tok/s` code / `218.1 tok/s` prose @ **100K** (`10,061 tok/s` prefill) | `192.1–228.7 tok/s` (`14.58–14.83 ms/rd`, `65.5%` GPU) | `240,832 tokens` (`79.36 GB` target VRAM) | NVFP4 + rowwise FP8 + native NEXTN MTP-3 (FR-Spec) | Direct head-to-head below & [`jpezzulli/sglang-rtxpro6000`](https://github.com/jpezzulli/sglang-rtxpro6000/blob/main/RESULTS.md) |
-| **Stock Penny Royal `v3.1.7` (DFlash2 alpha)** | `241.5 tok/s` mean (`339.5 tok/s` peak, C=1 W6) | — | — | — | NVFP4 + separate DFlash2 draft model (experimental/alpha) | [`jpezzulli/sglang-rtxpro6000`](https://github.com/jpezzulli/sglang-rtxpro6000/blob/main/RESULTS.md) |
-| **vLLM — Karmic Kraken** | `173.2–178.6 tok/s` (`81.8–84.0 steps/s` ≈ `11.9–12.2 ms/rd`; `698–714 tok/s` C=8 agg.) | `12,073 tok/s` 32K prefill | — | — | NVFP4 + MTP-3 + CPU PLE | [`local-inference-lab/rtx6kpro`](https://github.com/local-inference-lab/rtx6kpro/blob/main/benchmarks/karmic-kraken-serving.md) |
-| **ExLlamaV3 / TabbyAPI** | `168.9–172.8 tok/s` @ 1K (`105.3 tok/s` MTP off) | `129.1 tok/s` @ 8K · `63.1 tok/s` @ 32K *(errors on 32K×4 & 128K prefill)* | — | — | EXL3 4.05–5.05 bpw + MTP | [`MarcoPizeta/flash-next-rtxpro6000-bench`](https://github.com/MarcoPizeta/flash-next-rtxpro6000-bench) |
-| **vLLM (64 GB host)** | `101.6 tok/s` @ 1K (`78.1 tok/s` MTP off) | `140.5 tok/s` @ 8K · `98.9 tok/s` @ 32K | — | — | NVFP4/FP8 + INT4 PLE + MTP | [`MarcoPizeta/flash-next-rtxpro6000-bench`](https://github.com/MarcoPizeta/flash-next-rtxpro6000-bench) |
-| **Avalon / `llama.cpp`** | `66.1–98.4 tok/s` (short prompt, warm cache) | `62.3–88.0 tok/s` @ 32K · `60.5–88.0 tok/s` @ 131K · `57.3–81.1 tok/s` @ 250K (`1.5–1.9K tok/s` prefill) | — | — | GGUF | [`freriadoc/Avalon`](https://github.com/freriadoc/Avalon) |
-| **Upstream SGLang (`dev-qwen38-next-local`, 64 GB host)** | `37–51 tok/s` (`~18 ms` TPOT in file-backed PLE fallback) | Pinned 47.7 GiB CPU PLE OOMs `os_lock_user_pages` on 64 GB RAM | — | — | NVFP4 + file-backed PLE | [`MarcoPizeta/flash-next-rtxpro6000-bench`](https://github.com/MarcoPizeta/flash-next-rtxpro6000-bench) |
+### A. Native NVFP4 + Stock Checkpoint MTP (Direct Apples-to-Apples Class)
 
-> **Methodology note:** Published suites use different prompt mixes and accept lengths, so the cleanest apples-to-apples metric is the **direct head-to-head benchmark below** (same GPU, checkpoint, Python/CUDA stack, and server flags) combined with per-round decode latency (`8.00 ms/round` vs. `11.20 ms/round` on stock Penny Royal `v3.1.7` and `~12.0 ms/round` on vLLM Karmic Kraken).
+These stacks run the exact NVFP4 checkpoint with its built-in MTP head (no extra DFlash2 model, no 3-bit downgrade, no custom-trained draft head):
+
+| Project (Stars as of 2026-11-30) | Engine & Quant | Single-Request Decode (C=1) | Step Time / Long Context / Multimodal | Host RAM / KV Pool / Notes |
+| --- | --- | --- | --- | --- |
+| **Penny Royal Qwen3.8-Flash-Optimized (this repo)** | SGLang / Penny Royal `v3.1.7` + custom SM120 CUDA kernels · NVFP4 + rowwise FP8 · **MTP-3 (`W4`)** | **`399.7–405.8 tok/s`** code · **`296.2–317.2`** reasoning · **`257.2`** prose · **`316.5`** 4.7K HTML/JS | **`8.00 ms/rd`** · **`353.1` code / `319.2` prose @ 100K** · **`339.4–405.0` 2-PNG multimodal (`99.0%` GPU)** | **64 GB host (`0 B` swap)** · **`920,448` FP8 KV tokens** · `0` parity failures vs stock `v3.1.7` |
+| [`lkarlslund/quench6k`](https://github.com/lkarlslund/quench6k) (`6★`) | From-scratch Rust + hand-written `sm_120a` CUDA · NVFP4 · adaptive `≤6` MTP | **Real served prompts (`--kv fp8`, sampled): `223–338 tok/s` (`282` overall; code fastest, prose slowest)** · plain serial: `179.9–197.9 tok/s` | Repeating synthetic corpus (`bench/context.ids`): `530–573 tok/s` (`581.8` greedy @ 8K, `12.4–15.1K` prefill) | Text-only (no vision) · `262K` ctx (8 slots) · stock 600 W |
+| [`MiaAI-Lab/...-TernsorFold`](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-RTX-PRO-6000-TernsorFold) (`12★`) | TensorFold Zig v1.1.4 + 25 patches · NVFP4 · MTP `≤6` (79.6K vocab) | `364.9 tok/s` code (300 W, thinking off) · `271.4` prose (400 W) · `213.4` prose (300 W) | NVMe `pread` + read-ahead PLE | 300–400 W measured (600 W decode unmeasured) |
+| [`thomasdenk79-cyber/speedy-luni-sglang-rtx6000`](https://github.com/thomasdenk79-cyber/speedy-luni-sglang-rtx6000) (`1★`) | SGLang + HyperBurst donor + self-learning 8K draft vocab · NVFP4 | `334 tok/s` BetterBench C1 (`320` NVFP4 KV) · `210` lab · `188` real 150K-ctx agent median | 150K-ctx agent verified (peak `568`) | 64 GB host (eGPU) · 26.8 GiB packed NVFP4 PLE in RAM |
+| [`jpezzulli/sglang-rtxpro6000`](https://github.com/jpezzulli/sglang-rtxpro6000) (`215★`, Stock Penny Royal `v3.1.7`) | SGLang Penny Royal `v3.1.7` · NVFP4 + rowwise FP8 · NEXTN MTP-3 / adaptive W8 | Direct head-to-head: `283.7–293.3` code · `221.9` reasoning · `195.3` prose *(upstream mixed suite: `197.9` mean / `252.8` code / `491.9` code-edit at W8)* | `11.20 ms/rd` · `254.0` code / `218.1` prose @ 100K · `192.1–228.7` 2-PNG multimodal (`65.5%` GPU) | `240,832` FP8 KV tokens in head-to-head (`79.36 GB` target VRAM) |
+| [`hyudryu/Qwen3.8-Flash-Next-FP4-1xRTXPro6000`](https://github.com/hyudryu/Qwen3.8-Flash-Next-FP4-1xRTXPro6000) (`12★`) | vLLM V3 + 49K pruned & dynamic prompt draft vocab · NVFP4 · MTP-4 | `287.0 tok/s` C1 coding (thinking off) · `662.2` C4 · `965.6` C8 | `13.5–14.6K tok/s` prefill (4K–131K) | 450 W cap · paired against unmodified base (`257.4`) |
+| [`garnermccloud/sglang-ssd-stream`](https://github.com/garnermccloud/sglang-ssd-stream) (`13★`) | SGLang + Rust NVMe PLE reader · NVFP4 · adaptive `W4/W8` | `282.1` code / `194.6` prose / `164.0` reasoning (adaptive W4/W8) · `238.8` code / `187.6` prose (W4) | NVMe PLE (`64 MiB` working RAM) | Stock 600 W · greedy |
+| [`beanscrack/swift-flashnext-inference`](https://github.com/beanscrack/swift-flashnext-inference) (`0★`) | vLLM Marlin + 49K vocab + skinny GEMMs · Swift-1.5 NVFP4 · MTP-4 | `~257 tok/s` code · `~240` multi-task (thinking off) | Host RAM PLE | Max-Q 300 W |
+| [`daimonionnn/rtxpro6000-llm-toolkit`](https://github.com/daimonionnn/rtxpro6000-llm-toolkit) (`4★`) | Multi-engine benchmark harness (SGLang / vLLM / ExLlamaV3 / Strata) | SGLang NVFP4 RAM: `236–260 tok/s` · NVMe: `214–222 tok/s` · EXL3 5.05: `216` code / `119` prose | 2.6 s @ 32K, 9.7 s @ 128K prefill (Penny Royal 512K profile) | Includes EvalPlus + quality checks |
+| [`gabrielolympie/sglang-flashnext-sm120`](https://github.com/gabrielolympie/sglang-flashnext-sm120) (`30★`) | 6 SGLang patches + Triton W8A16 + FR-Spec · NVFP4 | `231 tok/s` median (`243` peak) sampled · `203` greedy · `620–657` C4 · `758` C8 | `~10.4K` prefill · validated to 653K needle (YaRN 786K profile @ `185 tok/s`) | `572K` KV pool (4-way) / `827K` (single-session) |
+| [`yhfgyyf/sglang-qwen38-flash-next-sm120`](https://github.com/yhfgyyf/sglang-qwen38-flash-next-sm120) (`4★`) | SGLang SM120 + NVMe PLE (`io_uring`) + fused GDN decode | `223–228 tok/s` aggregate decode | `13.0–14.2K tok/s` prefill | `TP=1` NVMe PLE |
+| [`mratsim/sglang-qwen38fn-sm120-turbo`](https://github.com/mratsim/sglang-qwen38fn-sm120-turbo) (`20★`) | SGLang TP1 · NVFP4 | `~200 tok/s` per stream (`~800` C4, `~1,170` C8 on `estonia` reasoning) | `11–13K` prefill · `939K` KV pool (C4) | 360 W + **`+3000 MT/s` VRAM OC** |
+| [`local-inference-lab/rtx6kpro`](https://github.com/local-inference-lab/rtx6kpro) (`1,229★`) | vLLM + B12X (`Karmic Kraken` / R28–R35) · NVFP4 · MTP-3 | Stock 600 W: `172.8–177.3` C1 (`239.8` Sieve med) · `+6000` VRAM OC: `199.7–204.0` C1 | `~11.8 ms/step` (`84.9 steps/s`) stock · `698–714` C8 agg. · `12.1K` 32K prefill | Pinned host RAM PLE |
+| [`yepapa-nest/qwen38-flashnext-rtx6000`](https://github.com/yepapa-nest/qwen38-flashnext-rtx6000) (`10★`) | SGLang NVMe `io_uring` + breakable CUDA graphs · NVFP4 · NEXTN | `180.9` coding / `154.7` prose (non-thinking) · `148.2` coding / `125.7` prose (`xhigh`) | NVMe-streamed PLE | Stock 600 W |
+| [`bertholomus/Qwen3.8-Flash-Next-NVFP4-Recipe`](https://github.com/bertholomus/Qwen3.8-Flash-Next-NVFP4-Recipe) (`0★`) | Stock TensorFold 1.2.9 · NVFP4 GPTQ · native MTP | `159 tok/s` C1 (768 tok, greedy, thinking off) | NVMe PLE | Stock 600 W |
+| [`tpurtell/sm12x-exl3-qwen3.8-Flash-Next`](https://github.com/tpurtell/sm12x-exl3-qwen3.8-Flash-Next) (`23★`) | vLLM · EXL3 K4.25 / NVFP4 · MTP-2/3 | `152.8` C1 weighted (`185.6` code) EXL3 · `151.1` (`166.9` code) NVFP4 · `147.8` EXL3 mmap | `687K–797K` KV pool | 400 W cap |
+| [`WombatSoftware/vllm-...-sharp-monitoring`](https://github.com/WombatSoftware/vllm-qwen3.8-flash-next-rtx-pro-6000-sharp-monitoring) (`3★`) | vLLM v0.34.0 · NVFP4 + BF16 MTP-3 | `124–173 tok/s` (0–131K ctx) | Pinned host RAM PLE | Stock 600 W |
+| [`Jackmeson1/qwen38-flash-next-single-gpu`](https://github.com/Jackmeson1/qwen38-flash-next-single-gpu) (`1★`) | 4-engine shootout (Strata / vLLM / `llama.cpp` / SGLang) | Strata `207.9` MTP (`139.5` serial) · vLLM `152–154` MTP (`97.5` serial) · `llama.cpp` `94.0` · SGLang `37.9` | Tested at 1K & 32K | Stock 600 W |
+| [`MarcoPizeta/flash-next-rtxpro6000-bench`](https://github.com/MarcoPizeta/flash-next-rtxpro6000-bench) (`4★`) | 64 GB host shootout (ExLlamaV3 / vLLM / upstream SGLang) | EXL3 `168.9–172.8` @ 1K (`63.1` @ 32K) · vLLM `101.6–140.5` (`98.9` @ 32K) · upstream SGLang file-PLE `43.5–46.3` | Upstream SGLang pinned PLE OOMs 64 GB hosts | Stock 600 W, 64 GB RAM |
+| [`freriadoc/Avalon`](https://github.com/freriadoc/Avalon) (`530★`) | `llama.cpp` fork · GGUF | `66.1–98.4 tok/s` short warm | `62.3–88.0` @ 32K · `60.5–88.0` @ 131K · `57.3–81.1` @ 250K (`1.5–1.9K` prefill) | GGUF |
+| [`dherichsen/qwen38-flash-next-sm120`](https://github.com/dherichsen/qwen38-flash-next-sm120) (`0★`) | SGLang PR #36583 + #36644 · NVFP4 | Field guide & FP8 QSA KV-cache patch set (no C1 tok/s table) | 65K / 120K–200K validation | Single SM120 GPU |
+
+### B. Wide-Draft (`W8–W27`), Separate DFlash2 Drafters, Custom MTP Heads, & Sub-4-Bit Quants
+
+Several specialist low-star repos push higher peak tok/s on repetitive coding/edits by widening speculation to `W8–W27`, training a separate MTP/DFlash2 drafter, using approximate MoE routing, or dropping weights to 3-bit. They are included here for a complete picture of the single-card frontier as of **November 30, 2026**:
+
+| Project (Stars as of 2026-11-30) | What Differs From Native `W4` NVFP4 | Published C=1 Numbers | Tradeoffs / Step Time |
+| --- | --- | --- | --- |
+| [`aiueo52/hyperburst-rtxpro6000`](https://github.com/aiueo52/hyperburst-rtxpro6000) (`10★`) | SGLang fork (`flash-next-fast`) + **adaptive `W4/W8/W16`** + custom-trained `MTP-H4` head + optional approximate `hyperpro` MoE | Stock head: **`652`** code-edit / **`396`** agent / **`303`** EN prose (`W4` step **`8.92 ms`**) · Public `MTP-H4`: **`761`** code-edit / **`467`** agent / **`317`** EN prose (`hyperpro` + `H4`: **`927`** code-edit) | Requires **~100 GiB host RAM** (measured peak 100.5 GiB) + ~47 min initial nvcc build; **`W4` step (`8.92 ms`) is slower than our `8.00 ms`** |
+| [`Cerynitius/vllm-inference-qwen38-flash`](https://github.com/Cerynitius/vllm-inference-qwen38-flash) (`1★`) | vLLM 0.30.0 + b12x + `sm_120a` kernels + separate **`incoai` DFlash2 + GPU n-gram hybrid (`W7/W15/W27`)** | **`640`** code-edit / **`418.8`** code / **`411.5`** math / `222.7` chat (`400 W`) | **`13.0 ms/step`** (requires separate DFlash2 model + 50 GB pinned RAM PLE; chat slower than our prose) |
+| [`GPTwareAiTeam/Qwen3.8-Flash-Next-1RTX6000`](https://github.com/GPTwareAiTeam/Qwen3.8-Flash-Next-1RTX6000) (`1★`) | 21-patch ExLlamaV3 + TabbyAPI + **3.18 bpw EXL3** + separate **DFlash2** drafter | **`463.3`** file rewrite / `328.4` math / `313.5` code / `189.4` chat / `149.2` prose (`300 W`) | Lower-bit 3.18 bpw quant + separate DFlash2 drafter; prose drops to `149.2 tok/s` |
+| [`hyukudan/strix-halo-engine-lab`](https://github.com/hyukudan/strix-halo-engine-lab) (`42★`) | Custom C++/CUDA Windows engine + `UD-Q4_K_XL` GGUF + **distilled Q8_0 wide MTP sidecar** | **`426.9`** edit / `294.9` JSON / `125.6` prose (`96.5` serial, 528 W) | Separate distilled sidecar; prose `125.6 tok/s` |
+| [`lEWFkRAD/rtx-pro-6000-inference-lab`](https://github.com/lEWFkRAD/rtx-pro-6000-inference-lab) (`7★`) | Strata 0.1.56 + **3-bit (`IQ3_S`) GGUF** + separate **DFlash2 q8** drafter | **`414.6`** `reasoning-v1` / `392.4` code / `278.1` prose (600 W) | 3-bit quant + separate DFlash2 drafter |
+| [`jpezzulli/sglang-rtxpro6000`](https://github.com/jpezzulli/sglang-rtxpro6000) (`215★`, DFlash2 alpha) | Penny Royal `v3.1.7` + separate **`incoai` DFlash2 (`W6`)** | `241.5` mean (`339.5` peak) regular screen / `259.4` coding | Experimental alpha profile; requires separate draft model |
+
+> **Why per-round latency (`ms/round`) matters:** Speculative tok/s scales linearly with workload acceptance length (`W4` vs `W16`/`W27`, code-edit vs fresh prose, synthetic repeating text vs real prompts). Comparing the underlying engine clock — **`8.00 ms/round`** here vs **`8.92 ms/round`** (`aiueo52/hyperburst` `W4`), **`11.20 ms/round`** (stock Penny Royal `v3.1.7`), **`~11.8 ms/round`** (vLLM `rtx6kpro`), and **`13.0 ms/step`** (`Cerynitius` DFlash2+n-gram) — shows our SM120 kernel stack has the **lowest verified `W4` step latency** on a single RTX PRO 6000 Blackwell as of November 30, 2026, while keeping 64 GB host RAM compatibility, 920K FP8 KV capacity, and 99% GPU multimodal decode.
 
 ---
 
@@ -48,7 +78,7 @@ Measured back-to-back on the exact same **NVIDIA RTX PRO 6000 Blackwell (96 GB, 
 | Metric (C=1, Greedy / Fixed Seed) | Stock Penny Royal `v3.1.7` (`ed41c9dd0f`) | **Penny Royal Qwen3.8-Flash-Optimized** | Delta |
 | --- | ---: | ---: | ---: |
 | **Warm Text Coding (`med decode / ms/round`)** | `293.3 tok/s` (`11.20 ms/rd`, `88.0%` GPU) | **`400.8 tok/s` (`8.00 ms/rd`, `99.0%` GPU)** | **+36.7%** (`-28.6%` ms/rd) |
-| **Novel Coding (`bench_mtp_suite`, mean / peak)** | `283.7` / `294.7 tok/s` | **`399.7` / `405.8 tok/s`** | **+40.9%** |
+| **Novel Coding (mean / peak)** | `283.7` / `294.7 tok/s` | **`399.7` / `405.8 tok/s`** | **+40.9%** |
 | **Algorithmic Reasoning (Sieve, median / peak)** | `221.9` / `222.3 tok/s` | **`296.2` / `317.2 tok/s`** | **+33.5%** (`+42.7%` peak) |
 | **Novel Prose (mean)** | `195.3 tok/s` | **`257.2 tok/s`** | **+31.7%** |
 | **Long Single-File HTML/JS Codegen (~4.7K tok)** | `238.3 tok/s` (`4,108 tok / 17.24s`) | **`316.5 tok/s`** (`4,699 tok / 14.85s`, `node --check` pass) | **+32.8%** |
@@ -66,8 +96,8 @@ Measured back-to-back on the exact same **NVIDIA RTX PRO 6000 Blackwell (96 GB, 
 ## What's Inside
 
 1. **Purpose-Built SM120 Blackwell CUDA Decode & MoE Kernels (`python/sglang/kernels/jit/csrc/`)**
-   - **NVFP4 Marlin MoE GEMV & Co-Launch:** Custom high-occupancy `moe_w4a16_marlin_gemv_sm120.cuh`, `bf16_moe_gemv_sm120.cuh`, `moe_colaunch_sm120.cuh`, `router_gemv_topk10_sm120.cuh`, `align_small_m.cuh`, and `moe_topk_sum_shared_gate.cuh` saturate GDDR7 bandwidth at small decode/verify batch sizes (`M=1..4`).
-   - **Fused GDN + Conv1D & HyperConnection Pipeline:** `fused_conv1d_gdn_decode_sm120.cuh`, `hc_mix_sm120.cuh`, `hc_combine_apply_norm.cuh`, `kvcache_fp8_store_sm120.cuh`, and `qwen4_ple_post_sm120.cuh` collapse dozens of tiny elementwise/projection launches per layer into single memory-bound CUDA kernels inside CUDA graphs.
+   - **NVFP4 Marlin MoE GEMV & Co-Launch:** High-occupancy `moe_w4a16_marlin_gemv_sm120.cuh`, `bf16_moe_gemv_sm120.cuh`, `moe_colaunch_sm120.cuh`, `router_gemv_topk10_sm120.cuh`, `align_small_m.cuh`, and `moe_topk_sum_shared_gate.cuh` saturate GDDR7 bandwidth at small decode/verify batch sizes (`M=1..4`).
+   - **Fused GDN + Conv1D & HyperConnection Pipeline:** `fused_conv1d_gdn_decode_sm120.cuh`, `hc_mix_sm120.cuh`, `hc_combine_apply_norm.cuh`, `kvcache_fp8_store_sm120.cuh`, and `qwen4_ple_post_sm120.cuh` collapse dozens of small elementwise and projection launches per layer into single memory-bound CUDA kernels inside CUDA graphs.
    - **SM120 GEMV Accelerators:** Custom `bf16_gemv_sm120.cuh`, `mxfp8_w8a16_gemv_sm120.cuh`, and `mxfp8_w8a16_gemv_silu_sm120.cuh` alongside Penny Royal `v3.1.7`'s native rowwise FP8 `w8a16_gemv`.
 
 2. **Deep-Context QSA Sparse Attention Acceleration**
@@ -84,14 +114,14 @@ Measured back-to-back on the exact same **NVIDIA RTX PRO 6000 Blackwell (96 GB, 
 
 5. **Deferred Pageable-RAM PLE Table + Spin-Poll Prefetch (`SGLANG_SSD_STREAM_RAM_TABLE=1`)**
    - Optional zero-I/O acceleration for 64 GB+ host machines using the Penny Royal NVMe PLE checkpoint layout (`tools/ple_nvme/ssd_stream/`).
-   - Loads the 47.68 GiB Per-Layer Embedding table into pageable anonymous RAM (with transparent hugepage advice) **after** weight loading and CUDA graph capture finish, eliminating host-memory contention at startup and keeping `0 B` swap on 64 GB hosts.
+   - Loads the 47.68 GiB Per-Layer Embedding table into pageable anonymous RAM (with transparent hugepage advice) **after** weight loading and CUDA graph capture finish, keeping `0 B` swap on 64 GB hosts.
    - Combined with `SGLANG_SSD_STREAM_SPIN_POLL=1`, CUDA-graph-overlapped PLE prefetches complete in microseconds from system RAM rather than blocking on NVMe I/O.
 
 ---
 
 ## Accuracy & Cross-Build Parity Verification
 
-All optimizations preserve exact model quantization and numerical fidelity — there are no precision downgrades, pruned layers, or approximate attention shortcuts.
+All optimizations preserve exact model quantization and numerical fidelity — no precision downgrades, no pruned layers, and no approximate attention shortcuts.
 
 Run the included 5-gate verification suite (`scripts/pennyroyal/verify_parity_suite.py`) against any reference build:
 
