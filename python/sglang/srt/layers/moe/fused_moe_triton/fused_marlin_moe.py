@@ -235,6 +235,97 @@ def fused_marlin_moe(
     topk = topk_ids.shape[1]
     gemm1_n = 2 * N if is_gated else N
 
+    if (
+        is_nvfp4_marlin
+        and 1 <= M <= 8
+        and K == 2560
+        and N == 640
+        and topk == 10
+        and is_gated
+        and activation == "silu"
+        and hidden_states.dtype == torch.bfloat16
+        and hidden_states.is_contiguous()
+        and topk_ids.dtype == torch.int32
+        and topk_weights.dtype == torch.float32
+        and expert_map is None
+        and w1_bias is None
+        and w2_bias is None
+        and g_idx1 is None
+        and g_idx2 is None
+        and clamp_limit is None
+        and gemm1_alpha is None
+        and routed_scaling_factor is None
+    ):
+        from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
+
+        if _mw.moe_w4a16_gemv_enabled():
+            inter = torch.empty(
+                (M, topk, N),
+                device=hidden_states.device,
+                dtype=hidden_states.dtype,
+            )
+            topk_pack = _mw._DEFER_TOPK_BOX[0]
+            if topk_pack is not None:
+                _mw._DEFER_TOPK_BOX[0] = None
+                logits_buf, renorm = topk_pack
+                _mw.moe_w4a16_w13_silu_with_topk(
+                    hidden_states,
+                    w1,
+                    w1_scale,
+                    w1_global_scale,
+                    logits_buf,
+                    topk_ids,
+                    topk_weights,
+                    inter,
+                    renormalize=renorm,
+                    mode=-1,
+                )
+            else:
+                _mw.moe_w4a16_w13_silu(
+                    hidden_states,
+                    w1,
+                    w1_scale,
+                    w1_global_scale,
+                    topk_ids,
+                    inter,
+                    mode=-1,
+                )
+            output = (
+                hidden_states
+                if inplace
+                else torch.empty(
+                    (M, K),
+                    device=hidden_states.device,
+                    dtype=hidden_states.dtype,
+                )
+            )
+            if _mw._DEFER_W2_ACTIVE:
+                _mw._DEFER_W2_BOX[0] = (
+                    inter,
+                    w2,
+                    w2_scale,
+                    w2_global_scale,
+                    topk_ids,
+                    topk_weights,
+                )
+                return output
+            _mw.moe_w4a16_w2_reduce(
+                inter,
+                w2,
+                w2_scale,
+                w2_global_scale,
+                topk_ids,
+                topk_weights,
+                output,
+                mode=-1,
+            )
+            return output
+
+    if workspace is None:
+        from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
+
+        workspace = marlin_make_workspace(hidden_states.device, max_blocks_per_sm=4)
+
     # M block size selection logic
     # TODO: tune this further for specific models
     for block_size_m in [8, 16, 32, 48, 64]:
@@ -256,6 +347,17 @@ def fused_marlin_moe(
         from sglang.kernels.ops.moe.moe_align_single_token import moe_align_single_token
 
         sorted_token_ids, expert_ids, num_tokens_post_padded = moe_align_single_token(
+            topk_ids, block_size_m
+        )
+    elif (
+        2 <= M <= block_size_m
+        and M * topk <= 64
+        and expert_map is None
+        and topk_ids.dtype == torch.int32
+    ):
+        from sglang.kernels.ops.moe.moe_align_small_m import moe_align_small_m
+
+        sorted_token_ids, expert_ids, num_tokens_post_padded = moe_align_small_m(
             topk_ids, block_size_m
         )
     else:
@@ -419,6 +521,19 @@ def fused_marlin_moe(
     else:
         if routed_scaling_factor is None:
             routed_scaling_factor = 1.0
+
+        from sglang.kernels.ops.moe import moe_sum_shared_gate as _msg
+
+        if (
+            _msg._DEFER_ACTIVE
+            and routed_scaling_factor == 1.0
+            and intermediate_cache3.dtype == torch.bfloat16
+            and intermediate_cache3.shape[1] == 10
+            and intermediate_cache3.shape[2] == 2560
+            and intermediate_cache3.is_contiguous()
+        ):
+            _msg._DEFER_BOX[0] = intermediate_cache3
+            return output
 
         moe_sum_reduce(
             intermediate_cache3,

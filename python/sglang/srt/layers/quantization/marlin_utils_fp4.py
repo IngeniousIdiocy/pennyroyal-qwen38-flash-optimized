@@ -437,7 +437,9 @@ def prepare_moe_mxfp4_layer_for_marlin(layer: torch.nn.Module) -> None:
             delattr(layer, stale)
 
 
-def prepare_moe_nvfp4_layer_for_marlin(layer: torch.nn.Module) -> None:
+def prepare_moe_nvfp4_layer_for_marlin(
+    layer: torch.nn.Module, *, reuse_input_storage: bool = False
+) -> None:
     if layer.quant_config.group_size != 16:
         raise ValueError(
             f"NVFP4 Marlin MoE requires group_size=16, got {layer.quant_config.group_size}."
@@ -487,6 +489,29 @@ def prepare_moe_nvfp4_layer_for_marlin(layer: torch.nn.Module) -> None:
             size_n, size_k = hidden_size, intermediate_size
         assert weight.shape == (num_experts, size_n, size_k // 2)
 
+        if reuse_input_storage:
+            # ModelOpt NVFP4 and Marlin both use exactly four bits per weight.
+            # Repack one expert through a small contiguous source temporary,
+            # then write the final layout back into that expert's original
+            # storage.  This bounds peak memory without retaining two complete
+            # 512-expert layouts during a full-model load.
+            repacked = weight.view(torch.int32).view(
+                num_experts,
+                size_k // 16,
+                size_n * 2,
+            )
+            for i in range(num_experts):
+                qweight = weight[i].view(torch.int32).T.contiguous()
+                gptq_marlin_repack(
+                    b_q_weight=qweight,
+                    perm=perm,
+                    size_k=size_k,
+                    size_n=size_n,
+                    num_bits=4,
+                    out=repacked[i],
+                )
+            return repacked
+
         tensor_list = []
         for i in range(num_experts):
             qweight = weight[i].view(torch.int32).T.contiguous()
@@ -501,12 +526,32 @@ def prepare_moe_nvfp4_layer_for_marlin(layer: torch.nn.Module) -> None:
         return torch.stack(tensor_list)
 
     def _permute_scales(scales: torch.Tensor, is_w13: bool) -> torch.Tensor:
-        scales = scales.to(param_dtype)
         if is_w13:
             size_n, size_k = intermediate_size * num_shards, hidden_size
         else:
             size_n, size_k = hidden_size, intermediate_size
 
+        if reuse_input_storage:
+            repacked = scales.view(num_experts, size_k // 16, size_n)
+            for i in range(num_experts):
+                scale = scales[i].T.contiguous().to(param_dtype)
+                marlin_scales = marlin_permute_scales(
+                    s=scale,
+                    size_k=size_k,
+                    size_n=size_n,
+                    group_size=16,
+                )
+                processed = nvfp4_marlin_process_scales(marlin_scales)
+                if processed.shape != repacked[i].shape:
+                    raise RuntimeError(
+                        "unexpected in-place Marlin scale shape: "
+                        f"expected {tuple(repacked[i].shape)}, "
+                        f"got {tuple(processed.shape)}"
+                    )
+                repacked[i].copy_(processed)
+            return repacked
+
+        scales = scales.to(param_dtype)
         tensor_list = []
         for i in range(num_experts):
             scale = scales[i].T.contiguous()

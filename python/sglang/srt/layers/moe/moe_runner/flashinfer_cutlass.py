@@ -205,6 +205,26 @@ def _run_flashinfer_cutlass(
 
     w13_weight = quant_info.w13_weight
     w2_weight = quant_info.w2_weight
+    if (
+        quant_info.quant_type == "bf16"
+        and x.dtype == torch.bfloat16
+        and output_dtype == torch.bfloat16
+        and 1 <= x.shape[0] <= 8
+        and quant_info.moe_ep_size == 1
+        and not enable_alltoall
+        and getattr(runner_config, "activation", "silu") == "silu"
+    ):
+        from sglang.kernels.ops.moe.bf16_moe_gemv import (
+            bf16_moe_gemv,
+            bf16_moe_gemv_supported,
+        )
+
+        if bf16_moe_gemv_supported(x, w13_weight, w2_weight, topk_ids, topk_weights):
+            output = bf16_moe_gemv(
+                x, w13_weight, w2_weight, topk_ids, topk_weights, out=output
+            )
+            _maybe_apply_routed_scaling_factor(output, quant_info, runner_config)
+            return output
     quant_scales = quant_info.quant_scales
     if quant_info.quant_type == "fp4":
         w13_weight = w13_weight.view(torch.long)

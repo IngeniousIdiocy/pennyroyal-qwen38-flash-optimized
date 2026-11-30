@@ -50,7 +50,11 @@ def _grouped_foreach_copy_(dsts: List[torch.Tensor], srcs: List[torch.Tensor]) -
                 dst.copy_(src)
 
     groups: Dict[Tuple[torch.dtype, torch.dtype], Tuple[List, List]] = {}
+    non_contig: List[Tuple[torch.Tensor, torch.Tensor]] = []
     for dst, src in zip(dsts, srcs):
+        if _has_foreach_copy and not (dst.is_contiguous() and src.is_contiguous()):
+            non_contig.append((dst, src))
+            continue
         key = (dst.dtype, src.dtype)
         if key not in groups:
             groups[key] = ([], [])
@@ -58,6 +62,8 @@ def _grouped_foreach_copy_(dsts: List[torch.Tensor], srcs: List[torch.Tensor]) -
         groups[key][1].append(src)
     for group_dsts, group_srcs in groups.values():
         foreach_copy(group_dsts, group_srcs)
+    for dst, src in non_contig:
+        dst.copy_(src)
 
 
 @dataclass
@@ -417,24 +423,39 @@ class PrefillInputBuffers(ForwardInputBuffers):
 
         bs = forward_batch.batch_size
 
-        self.input_ids[:raw_num_tokens].copy_(forward_batch.input_ids)
-        self.positions[:raw_num_tokens].copy_(forward_batch.positions)
-        self.out_cache_loc[:raw_num_tokens].copy_(forward_batch.out_cache_loc)
+        copy_dsts = [
+            self.input_ids[:raw_num_tokens],
+            self.positions[:raw_num_tokens],
+            self.out_cache_loc[:raw_num_tokens],
+        ]
+        copy_srcs = [
+            forward_batch.input_ids,
+            forward_batch.positions,
+            forward_batch.out_cache_loc,
+        ]
 
         if self.mamba_track_indices is not None:
             if forward_batch.mamba_track_indices is not None:
-                self.mamba_track_indices[:bs].copy_(forward_batch.mamba_track_indices)
-            self.mamba_track_indices[bs:].zero_()
+                copy_dsts.append(self.mamba_track_indices[:bs])
+                copy_srcs.append(forward_batch.mamba_track_indices)
+            if bs < self.mamba_track_indices.shape[0]:
+                self.mamba_track_indices[bs:].zero_()
         if self.mamba_track_mask is not None:
             if forward_batch.mamba_track_mask is not None:
-                self.mamba_track_mask[:bs].copy_(forward_batch.mamba_track_mask)
+                copy_dsts.append(self.mamba_track_mask[:bs])
+                copy_srcs.append(forward_batch.mamba_track_mask)
             else:
                 self.mamba_track_mask[:bs].zero_()
-            self.mamba_track_mask[bs:].zero_()
+            if bs < self.mamba_track_mask.shape[0]:
+                self.mamba_track_mask[bs:].zero_()
         if self.mamba_track_seqlens is not None:
             if forward_batch.mamba_track_seqlens is not None:
-                self.mamba_track_seqlens[:bs].copy_(forward_batch.mamba_track_seqlens)
-            self.mamba_track_seqlens[bs:].zero_()
+                copy_dsts.append(self.mamba_track_seqlens[:bs])
+                copy_srcs.append(forward_batch.mamba_track_seqlens)
+            if bs < self.mamba_track_seqlens.shape[0]:
+                self.mamba_track_seqlens[bs:].zero_()
+
+        _grouped_foreach_copy_(copy_dsts, copy_srcs)
 
         if forward_batch.mrope_positions is not None:
             self.mrope_positions[:, :raw_num_tokens].copy_(

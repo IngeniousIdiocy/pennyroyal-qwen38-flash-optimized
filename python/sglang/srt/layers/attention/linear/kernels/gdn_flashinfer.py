@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import logging
 import os
+
+# Enable zero-copy strided QKV in FlashInfer GDN WY output-only kernel (eliminates 108 copies/round on MTP)
+os.environ.setdefault("FLASHINFER_GDN_WY_STRIDED_QKV", "1")
 from typing import TYPE_CHECKING, Optional
 
 import torch
@@ -465,11 +468,30 @@ class FlashInferGDNKernel(LinearAttnKernelBase):
                 from flashinfer.gdn_kernels import (
                     gated_delta_rule_mtp_wy_output_only,
                 )
+                import flashinfer.gdn_kernels.gdn_decode_bf16_wy_output_only as _wy_mod
 
+                if os.environ.get("SGLANG_SM120_GDN_WY_STRIDED_QKV", "1") == "1":
+                    _wy_mod._STRIDED_QKV = True
+
+                # Cache per-layer BF16-contiguous A_log / dt_bias once (eliminates 36 bfloat16_copy/round)
+                _bf16_cache = getattr(self, "_wy_bf16_param_cache", None)
+                if _bf16_cache is None:
+                    _bf16_cache = {}
+                    self._wy_bf16_param_cache = _bf16_cache
+                _ak = (id(A_log), A_log.data_ptr())
+                _a_log_arg = _bf16_cache.get(_ak)
+                if _a_log_arg is None:
+                    _a_log_arg = A_log.detach().to(torch.bfloat16).contiguous()
+                    _bf16_cache[_ak] = _a_log_arg
+                _dk = (id(dt_bias), dt_bias.data_ptr())
+                _dt_bias_arg = _bf16_cache.get(_dk)
+                if _dt_bias_arg is None:
+                    _dt_bias_arg = dt_bias.detach().to(torch.bfloat16).contiguous()
+                    _bf16_cache[_dk] = _dt_bias_arg
                 output_wy = gated_delta_rule_mtp_wy_output_only(
-                    A_log=A_log.detach().float(),
+                    A_log=_a_log_arg,
                     a=a_mtp,
-                    dt_bias=dt_bias.detach(),
+                    dt_bias=_dt_bias_arg,
                     q=query_mtp,
                     k=key_mtp,
                     v=value_mtp,

@@ -2,6 +2,7 @@
 
 import copy
 import functools
+import os
 import logging
 from contextlib import ExitStack
 from typing import Optional
@@ -11,6 +12,7 @@ from torch import nn
 from transformers import PretrainedConfig
 
 from sglang.srt.distributed import get_pp_group
+from sglang.srt.layers.dp_attention import is_dp_attention_enabled
 from sglang.srt.environ import envs
 from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
 from sglang.srt.layers.layernorm import GemmaRMSNorm
@@ -300,13 +302,51 @@ class Qwen4ExpForCausalLMMTP(Qwen3_5ForCausalLMMTP):
             if not forward_batch.forward_mode.is_idle():
                 hidden_states = self._mtp_input_fusion(input_embeds, hidden_states)
 
-            with get_global_expert_distribution_recorder().disable_this_region():
-                model_output = self.model(
-                    input_ids,
-                    positions,
-                    forward_batch,
-                    hidden_states,
-                )
+            prune_idx = None
+            prune_bs = 0
+            if (
+                os.environ.get("SGLANG_SM120_MTP_PRUNE_DRAFT_EXTEND", "1") != "0"
+                and forward_batch.forward_mode.is_draft_extend_v2()
+                and len(self.model.layers) == 1
+                and get_parallel().attn_tp_size == 1
+                and not is_dp_attention_enabled()
+                and forward_batch.spec_info is not None
+                and getattr(forward_batch.spec_info, "num_accept_tokens", None) is not None
+                and getattr(forward_batch.spec_info, "num_tokens_per_req", None) is not None
+                and getattr(forward_batch.spec_info, "select_index", None) is None
+            ):
+                bs = int(forward_batch.batch_size)
+                req_width = int(forward_batch.spec_info.num_tokens_per_req)
+                if bs > 0 and req_width > 1 and input_ids.shape[0] == bs * req_width:
+                    accept = forward_batch.spec_info.num_accept_tokens[:bs].to(
+                        torch.int64
+                    )
+                    if bs == 1:
+                        prune_idx = (accept - 1).clamp(0, req_width - 1)
+                    else:
+                        base = torch.arange(
+                            0,
+                            bs * req_width,
+                            req_width,
+                            device=input_ids.device,
+                            dtype=torch.int64,
+                        )
+                        prune_idx = base + (accept - 1).clamp(0, req_width - 1)
+                    prune_bs = bs
+
+            if prune_idx is not None:
+                forward_batch._mtp_prune_select_index = prune_idx
+            try:
+                with get_global_expert_distribution_recorder().disable_this_region():
+                    model_output = self.model(
+                        input_ids,
+                        positions,
+                        forward_batch,
+                        hidden_states,
+                    )
+            finally:
+                if prune_idx is not None:
+                    forward_batch._mtp_prune_select_index = None
 
             hc_hidden_states = None
             if isinstance(model_output, tuple):
@@ -314,9 +354,20 @@ class Qwen4ExpForCausalLMMTP(Qwen3_5ForCausalLMMTP):
             else:
                 hidden_states = model_output
 
-        logits_output = self.logits_processor(
-            input_ids, hidden_states, self.lm_head, forward_batch
-        )
+        orig_logits_buf = forward_batch.next_token_logits_buffer
+        if (
+            prune_idx is not None
+            and orig_logits_buf is not None
+            and orig_logits_buf.shape[0] == input_ids.shape[0]
+        ):
+            forward_batch.next_token_logits_buffer = orig_logits_buf[:prune_bs]
+        try:
+            logits_output = self.logits_processor(
+                input_ids, hidden_states, self.lm_head, forward_batch
+            )
+        finally:
+            if orig_logits_buf is not forward_batch.next_token_logits_buffer:
+                forward_batch.next_token_logits_buffer = orig_logits_buf
         self._set_hc_logits_hidden_states(
             logits_output, hc_hidden_states, forward_batch
         )

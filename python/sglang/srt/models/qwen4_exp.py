@@ -1,3 +1,4 @@
+import os
 """Inference-only Qwen4-Exp (text + VL) on the Qwen3.5 backbone."""
 
 import ctypes
@@ -68,6 +69,17 @@ from sglang.srt.utils import logger
 # Decode/verify-sized batches only: at prefill sizes both chains are compute
 # bound and serializing them on one stream is faster than contending.
 _QSA_INDEXER_OVERLAP_TOKEN_THRESHOLD = 1024
+_QSA_HI_PRI_STREAM_CACHE: dict[torch.device, torch.cuda.Stream] = {}
+
+
+def _get_qsa_hi_pri_stream(device: torch.device) -> torch.cuda.Stream:
+    s = _QSA_HI_PRI_STREAM_CACHE.get(device)
+    if s is None:
+        s = torch.cuda.Stream(device=device, priority=-1)
+        _QSA_HI_PRI_STREAM_CACHE[device] = s
+    return s
+
+
 
 
 def _get_ple_forward_mode(forward_batch: ForwardBatch) -> ForwardMode:
@@ -1379,6 +1391,49 @@ class Qwen4ExpPLELayer(nn.Module):
                 "PLE hidden size does not match its hyper-connection layout: "
                 f"expected {hc_count * hidden_size}, got {hidden_states.shape[-1]}"
             )
+        if batch.use_decode_fast_path and token_count == batch.lengths.shape[0]:
+            from sglang.kernels.ops.elementwise.qwen4_ple_post_sm120 import (
+                can_fuse_qwen4_ple_post_sm120,
+                fused_qwen4_ple_post_sm120,
+            )
+
+            pool = get_req_to_token_pool()
+            conv_state = pool.short_conv_layer_cache(self.layer_id)
+            ti = forward_batch.mamba_track_indices
+            tm = forward_batch.mamba_track_mask
+            if can_fuse_qwen4_ple_post_sm120(
+                key,
+                hidden_states,
+                value,
+                self.norm_key.weight,
+                self.norm_query.weight,
+                self.norm_conv.weight,
+                self.conv1d.weight,
+                conv_state,
+                batch.state_indices,
+                hc_count,
+                hidden_size,
+                self.conv_kernel_size,
+                self.short_conv_dilation,
+                ti,
+                tm,
+            ):
+                output = fused_qwen4_ple_post_sm120(
+                    key,
+                    hidden_states,
+                    value,
+                    self.norm_key.weight,
+                    self.norm_query.weight,
+                    self.norm_conv.weight,
+                    self.conv1d.weight,
+                    conv_state,
+                    batch.state_indices,
+                    self.norm_key.eps,
+                    ti,
+                    tm,
+                )
+                return _pad_token_rows(output, batch.physical_tokens)
+
         key = key.reshape(token_count, hc_count, hidden_size)
         query = hidden_states.reshape(token_count, hc_count, hidden_size)
         key_normed = self._apply_ple_norm(self.norm_key, key)
@@ -1703,6 +1758,10 @@ class Qwen4ExpLayerExtensionMixin:
         *,
         ple_batch: Optional[_PLEBatch],
     ):
+        if self.ple is None and isinstance(residual, tuple):
+            # Previous layer's _postprocess_qwen4_exp_layer already fused combine+norm+mix.
+            return hidden_states, residual
+
         hc_dim = self.hc_count * self.hidden_size
         if hidden_states.shape[-1] != hc_dim:
             assert hidden_states.shape[-1] == self.hidden_size
@@ -1724,8 +1783,12 @@ class Qwen4ExpLayerExtensionMixin:
                 hidden_states = hidden_states + self.ple(
                     ple_query, forward_batch, ple_batch
                 )
+            prenormed = None
+        else:
+            # When coming from previous layer's fused combine_and_norm, residual carries prenormed hidden_states.
+            prenormed = residual
 
-        hidden_states, residual = self.attn_hyper_connection.mix(hidden_states)
+        hidden_states, residual = self.attn_hyper_connection.mix(hidden_states, prenormed=prenormed)
         return hidden_states, residual
 
     def _prepare_qwen4_exp_mlp(
@@ -1736,8 +1799,9 @@ class Qwen4ExpLayerExtensionMixin:
     ):
         if not forward_batch.forward_mode.is_idle():
             hidden_states = attn_tp_all_reduce(hidden_states)
-        hidden_states = self.attn_hyper_connection.combine(hidden_states, residual)
-        hidden_states, residual = self.mlp_hyper_connection.mix(hidden_states)
+        hidden_states, residual = self.attn_hyper_connection.combine_and_mix(
+            hidden_states, residual, self.mlp_hyper_connection
+        )
         return hidden_states, residual
 
     def _qwen4_exp_use_dp_moe_gather(self) -> bool:
@@ -1802,7 +1866,12 @@ class Qwen4ExpLayerExtensionMixin:
         hidden_states: torch.Tensor,
         residual: Optional[torch.Tensor],
         forward_batch: ForwardBatch,
+        next_hc=None,
     ):
+        if next_hc is not None:
+            return self.mlp_hyper_connection.combine_and_mix(
+                hidden_states, residual, next_hc
+            )
         hidden_states = self.mlp_hyper_connection.combine(hidden_states, residual)
         return hidden_states, None
 
@@ -1844,7 +1913,7 @@ class Qwen4ExpLinearDecoderLayer(
             hidden_states, residual, forward_batch
         )
         hidden_states = self._run_qwen4_exp_mlp(hidden_states, forward_batch)
-        return self._postprocess_qwen4_exp_layer(hidden_states, residual, forward_batch)
+        return self._postprocess_qwen4_exp_layer(hidden_states, residual, forward_batch, next_hc=kwargs.get("next_hc"))
 
 
 class Qwen4ExpAttentionDecoderLayer(
@@ -1904,19 +1973,38 @@ class Qwen4ExpAttentionDecoderLayer(
         tracked = diagnostics is not None and diagnostics.is_tracking(self.layer_id)
         if tracked:
             diagnostics.mark_stage(self.layer_id, "before_indexer")
-        topk_indices = self.indexer(
-            hidden_states,
-            positions,
-            forward_batch,
-            indexer_metadata,
-            **({"stall_diagnostics": diagnostics} if tracked else {}),
-        )
-        if diagnostics is not None:
-            diagnostics.mark_indexer_enqueued(self.layer_id)
         should_capture = getattr(
             sparse_backend, "should_capture_mtp_sparse_indices", None
         )
-        if should_capture is not None and should_capture(forward_batch):
+        will_capture = should_capture is not None and should_capture(forward_batch)
+        from sglang.kernels.ops.attention import qsa_sparse_gqa_decode_sm120 as _qgqa
+
+        can_defer_expand = (
+            not will_capture
+            and hidden_states.is_cuda
+            and hidden_states.dtype == torch.bfloat16
+            and 1 <= hidden_states.shape[0] <= 8
+            and (
+                forward_batch.forward_mode.is_decode()
+                or getattr(forward_batch.forward_mode, "is_target_verify", lambda: False)()
+            )
+            and _qgqa.qsa_sparse_gqa_decode_sm120_enabled()
+        )
+        _qgqa._DEFER_EXPAND_BOX[0] = None
+        _qgqa._DEFER_EXPAND_ACTIVE = can_defer_expand
+        try:
+            topk_indices = self.indexer(
+                hidden_states,
+                positions,
+                forward_batch,
+                indexer_metadata,
+                **({"stall_diagnostics": diagnostics} if tracked else {}),
+            )
+        finally:
+            _qgqa._DEFER_EXPAND_ACTIVE = False
+        if diagnostics is not None:
+            diagnostics.mark_indexer_enqueued(self.layer_id)
+        if will_capture:
             sparse_backend.capture_mtp_sparse_indices(
                 topk_indices, forward_batch, self.layer_id, metadata=indexer_metadata
             )
@@ -1961,13 +2049,20 @@ class Qwen4ExpAttentionDecoderLayer(
             and hidden_states.shape[0] < _QSA_INDEXER_OVERLAP_TOKEN_THRESHOLD
         )
         attention_kwargs = {}
+        idx_stream = self.alt_stream
         if overlap_indexer:
+            if os.environ.get("SGLANG_SM120_QSA_HI_PRI_STREAM", "1").lower() not in (
+                "0",
+                "false",
+                "off",
+            ):
+                idx_stream = _get_qsa_hi_pri_stream(hidden_states.device)
             # The indexer chain reads only hidden_states/positions and writes
             # QSA-private pool buffers, so it runs concurrently with the main
-            # qkv projection + norm/rope chain.
+            # qkv projection + norm/rope chain on a high-priority stream.
             current_stream = torch.cuda.current_stream()
-            self.alt_stream.wait_stream(current_stream)
-            with torch.cuda.stream(self.alt_stream):
+            idx_stream.wait_stream(current_stream)
+            with torch.cuda.stream(idx_stream):
                 topk_indices = self._compute_qsa_topk_indices(
                     hidden_states, positions, forward_batch
                 )
@@ -1978,10 +2073,32 @@ class Qwen4ExpAttentionDecoderLayer(
             forward_batch=forward_batch,
         )
 
+        if (
+            overlap_indexer
+            and (
+                forward_batch.forward_mode.is_decode()
+                or forward_batch.forward_mode.is_target_verify()
+            )
+            and not forward_batch.forward_mode.is_idle()
+            and os.environ.get("SGLANG_SM120_QSA_OVERLAP_KV_STORE", "1").lower()
+            not in ("0", "false", "off")
+        ):
+            from sglang.srt.model_executor.forward_context import get_token_to_kv_pool
+
+            kv_pool = get_token_to_kv_pool()
+            if kv_pool is not None:
+                kv_pool.set_kv_buffer(
+                    self.attn,
+                    forward_batch.out_cache_loc,
+                    k.view(-1, self.attn.tp_k_head_num, self.attn.qk_head_dim),
+                    v.view(-1, self.attn.tp_v_head_num, self.attn.v_head_dim),
+                )
+                attention_kwargs["save_kv_cache"] = False
+
         if overlap_indexer:
-            current_stream.wait_stream(self.alt_stream)
-            # Allocated on alt_stream, consumed by attention on the current
-            # stream; tell the caching allocator before alt_stream is reused.
+            current_stream.wait_stream(idx_stream)
+            # Allocated on idx_stream, consumed by attention on the current
+            # stream; tell the caching allocator before idx_stream is reused.
             topk_indices.record_stream(current_stream)
             attention_kwargs["topk_indices"] = topk_indices
         elif self.is_qsa:
@@ -1992,6 +2109,18 @@ class Qwen4ExpAttentionDecoderLayer(
         attn_output = self.attn(q, k, v, forward_batch, **attention_kwargs)
         if gate is not None:
             if attn_output.is_cuda:
+                from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                    mxfp8_w8a16_gemv_sigmoid_mul_k6144,
+                    qsa_sigmoid_out_proj_supported,
+                )
+
+                if qsa_sigmoid_out_proj_supported(attn_output, gate, self.o_proj):
+                    return mxfp8_w8a16_gemv_sigmoid_mul_k6144(
+                        attn_output,
+                        gate,
+                        self.o_proj.weight,
+                        self.o_proj.weight_scale_inv,
+                    )
                 # The strided 3D gate view feeds the kernel directly, so the
                 # gate reshape copy disappears along with the sigmoid + mul.
                 attn_output = fused_sigmoid_mul(attn_output, gate, inplace=True)
@@ -2023,11 +2152,22 @@ class Qwen4ExpAttentionDecoderLayer(
                 forward_batch=forward_batch,
             )
 
+        prune_idx = getattr(forward_batch, "_mtp_prune_select_index", None)
+        if prune_idx is not None:
+            hidden_states = hidden_states.index_select(0, prune_idx)
+            if isinstance(residual, tuple):
+                residual = tuple(
+                    r.index_select(0, prune_idx) if r is not None else None
+                    for r in residual
+                )
+            elif residual is not None:
+                residual = residual.index_select(0, prune_idx)
+
         hidden_states, residual = self._prepare_qwen4_exp_mlp(
             hidden_states, residual, forward_batch
         )
         hidden_states = self._run_qwen4_exp_mlp(hidden_states, forward_batch)
-        return self._postprocess_qwen4_exp_layer(hidden_states, residual, forward_batch)
+        return self._postprocess_qwen4_exp_layer(hidden_states, residual, forward_batch, next_hc=kwargs.get("next_hc"))
 
 
 ALL_DECODER_LAYER_TYPES = {
@@ -2170,12 +2310,22 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
                 if next_ple is not None:
                     next_ple.start_prefetch(ple_batch, forward_batch)
             with get_global_expert_distribution_recorder().with_current_layer(i):
+                if i + 1 < self.end_layer:
+                    nxt = self.layers[i + 1]
+                    next_hc = (
+                        getattr(nxt, "attn_hyper_connection", None)
+                        if getattr(nxt, "ple", None) is None
+                        else None
+                    )
+                else:
+                    next_hc = getattr(self, "hyper_connection_mixer", None)
                 hidden_states, residual = layer(
                     positions=positions,
                     hidden_states=hidden_states,
                     residual=residual,
                     forward_batch=forward_batch,
                     ple_batch=ple_batch,
+                    next_hc=next_hc,
                     captured_last_layer_outputs=(
                         aux_hidden_states
                         if getattr(layer, "_is_layer_to_capture", False)
@@ -2198,13 +2348,12 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
 
         _commit_ple_batch(ple_batch, forward_batch)
 
-        hc_hidden_states = hidden_states
-        hidden_states, _ = self.hyper_connection_mixer.mix(hidden_states)
+        if isinstance(residual, tuple):
+            hc_hidden_states = residual[0]
+        else:
+            hc_hidden_states = hidden_states
+            hidden_states, _ = self.hyper_connection_mixer.mix(hidden_states, prenormed=residual)
         if self._dflash_completed_layer_ids:
-            # Same tuple arity in every forward mode, including the idle rows a
-            # captured graph replays, and one feature per requested id in the
-            # requested order: every id was validated onto this rank, so no slot
-            # can be missing. The draft consumes features, not HC state.
             return hidden_states, [
                 dflash_features[layer_id]
                 for layer_id in self._dflash_completed_layer_ids

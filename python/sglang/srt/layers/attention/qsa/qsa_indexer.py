@@ -717,6 +717,22 @@ class QSAIndexer(MultiPlatformOp):
             block_indices = qsa_fast_topk(
                 logits, row_starts, compressed_lengths, topk=self.block_topk
             )
+        from sglang.kernels.ops.attention import qsa_sparse_gqa_decode_sm120 as _qgqa
+
+        if (
+            _qgqa._DEFER_EXPAND_ACTIVE
+            and logits.is_cuda
+            and self.block_topk == 512
+            and self.compress_ratio == 4
+            and self.token_topk == 2048
+            and 1 <= q.shape[0] <= 8
+        ):
+            _qgqa._DEFER_EXPAND_BOX[0] = (
+                block_indices,
+                query_positions.to(torch.int32),
+                compressed_lengths.to(torch.int32),
+            )
+            return block_indices
         return expand_qsa_block_indices(
             block_indices,
             query_positions,

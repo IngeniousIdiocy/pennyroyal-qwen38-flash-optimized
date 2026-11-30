@@ -972,6 +972,16 @@ class Fp8LinearMethod(LinearMethodBase):
             )
 
         if self.use_mxfp8:
+            if not isinstance(x, tuple):
+                from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                    mxfp8_w8a16_gemv,
+                    mxfp8_w8a16_gemv_supported,
+                )
+
+                raw_scale = getattr(layer, "weight_scale_inv", None)
+                if mxfp8_w8a16_gemv_supported(x, layer.weight, raw_scale, bias):
+                    return mxfp8_w8a16_gemv(x, layer.weight, raw_scale)
+
             backend = self.mxfp8_dense_backend
             extra_kwargs = {}
             if backend.is_flashinfer_cutlass() or backend.is_flashinfer_cutedsl():

@@ -175,19 +175,6 @@ class QSATokenToKVPool(HybridLinearKVPool):
         if qsa_num_groups < 1:
             raise ValueError(f"QSA pending ring needs groups, got {qsa_num_groups}")
         self.qsa_num_request_slots = int(num_request_slots)
-        # A verify window of ``num_draft_tokens`` positions is written whole
-        # before any of it is compressed, and the first completed group may
-        # still read retained prefix members, so the ring must not wrap a
-        # live member onto itself within one forward -- see
-        # pending_ring_num_groups for the exact span and for why only the
-        # one-row (non-speculative / plain-decode) window keeps a one-group
-        # layout: from W2 up, a window's own later rows overwrite the oldest
-        # retained member it reads (sgl-project/sglang#46125).
-        # The count is the LAUNCH capacity (sized off the resolved maximum
-        # draft-token window, so W4/W8/W16 candidates all fit) and it is fixed
-        # at pool construction because CUDA graphs bind these buffers for the
-        # graph's lifetime: an active width step-down reuses this allocation
-        # instead of resizing buffers the captured graphs still point at.
         self.qsa_num_groups = int(qsa_num_groups)
         self.qsa_ring_span = self.qsa_compress_ratio * self.qsa_num_groups
         ring_slots = self.qsa_num_request_slots * self.qsa_ring_span

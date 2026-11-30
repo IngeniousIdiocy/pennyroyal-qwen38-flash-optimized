@@ -58,7 +58,11 @@ def _grouped_foreach_copy_(dsts: List[torch.Tensor], srcs: List[torch.Tensor]) -
                 dst.copy_(src)
 
     groups: Dict[Tuple[torch.dtype, torch.dtype], Tuple[List, List]] = {}
+    non_contig: List[Tuple[torch.Tensor, torch.Tensor]] = []
     for dst, src in zip(dsts, srcs):
+        if _has_foreach_copy and not (dst.is_contiguous() and src.is_contiguous()):
+            non_contig.append((dst, src))
+            continue
         key = (dst.dtype, src.dtype)
         if key not in groups:
             groups[key] = ([], [])
@@ -66,6 +70,8 @@ def _grouped_foreach_copy_(dsts: List[torch.Tensor], srcs: List[torch.Tensor]) -
         groups[key][1].append(src)
     for group_dsts, group_srcs in groups.values():
         _foreach_copy(group_dsts, group_srcs)
+    for dst, src in non_contig:
+        dst.copy_(src)
 
 
 class PaddingPolicy(Enum):

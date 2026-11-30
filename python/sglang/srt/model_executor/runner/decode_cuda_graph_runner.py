@@ -1281,8 +1281,25 @@ class DecodeCudaGraphRunner(BaseCudaGraphRunner):
                     f"{ragged_layout.graph_num_tokens}"
                 )
                 self._stage_ragged_verify_layout(ragged_layout, graph_size_key)
-            self.buffers.input_ids[: self.raw_num_token].copy_(forward_batch.input_ids)
-            self.buffers.positions[: self.raw_num_token].copy_(forward_batch.positions)
+            if getattr(forward_batch, "_graph_inputs_already_loaded", False):
+                pass
+            elif (
+                forward_batch.input_ids.is_cuda
+                and forward_batch.positions.is_cuda
+                and forward_batch.input_ids.dtype == self.buffers.input_ids.dtype
+                and forward_batch.positions.dtype == self.buffers.positions.dtype
+                and self.buffers.input_ids.dtype == self.buffers.positions.dtype
+            ):
+                torch._foreach_copy_(
+                    [
+                        self.buffers.input_ids[: self.raw_num_token],
+                        self.buffers.positions[: self.raw_num_token],
+                    ],
+                    [forward_batch.input_ids, forward_batch.positions],
+                )
+            else:
+                self.buffers.input_ids[: self.raw_num_token].copy_(forward_batch.input_ids)
+                self.buffers.positions[: self.raw_num_token].copy_(forward_batch.positions)
             if (
                 not is_ragged
                 and self.model_runner.spec_algorithm.is_dflash_family()

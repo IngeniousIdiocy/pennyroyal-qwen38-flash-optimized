@@ -1,3 +1,5 @@
+import os
+import os
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 # Copyright 2023-2024 SGLang Team
@@ -250,6 +252,25 @@ class Qwen2MoeMLP(nn.Module):
         self,
         x,
     ):
+        if (
+            not self._enable_silu_fp4_quant_fusion
+            and not isinstance(x, tuple)
+            and isinstance(self.act_fn, SiluAndMul)
+            and getattr(self.gate_up_proj, "bias", None) is None
+        ):
+            raw_scale = getattr(self.gate_up_proj, "weight_scale_inv", None)
+            if raw_scale is not None:
+                from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv_silu import (
+                    mxfp8_w8a16_gemv_silu,
+                    mxfp8_w8a16_gemv_silu_supported,
+                )
+
+                if mxfp8_w8a16_gemv_silu_supported(
+                    x, self.gate_up_proj.weight, raw_scale, None
+                ):
+                    x = mxfp8_w8a16_gemv_silu(x, self.gate_up_proj.weight, raw_scale)
+                    x, _ = self.down_proj(x)
+                    return x
         gate_up, _ = self.gate_up_proj(x)
         if self._enable_silu_fp4_quant_fusion and not isinstance(gate_up, tuple):
             x, _ = self.down_proj(self._silu_fp4_quant_fused(gate_up))
@@ -605,6 +626,77 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
         return final_hidden_states
 
     def _forward_router_experts(self, hidden_states: torch.Tensor):
+        # Fast fused SM120 BF16 router GEMV + 1-warp TopK-10 softmax for M <= 4
+        if (
+            not self.enable_shared_expert_fusion
+            and hidden_states.is_cuda
+            and hidden_states.dtype == torch.bfloat16
+            and hidden_states.is_contiguous()
+            and 1 <= hidden_states.shape[0] <= 8
+            and hidden_states.shape[1] == 2560
+            and self.gate.weight.shape == (512, 2560)
+            and self.gate.weight.dtype == torch.bfloat16
+            and getattr(self.gate, "bias", None) is None
+            and self.topk.topk_config.top_k == 10
+            and (self.topk.topk_config.num_expert_group or 0) <= 1
+            and self.topk.topk_config.correction_bias is None
+            and self.topk.topk_config.custom_routing_function is None
+            and self.topk.topk_config.routed_scaling_factor is None
+        ):
+            from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
+            from sglang.kernels.ops.moe.router_gemv_topk10 import (
+                router_gemv_only,
+                router_gemv_topk10,
+                router_gemv_topk10_enabled,
+            )
+            if router_gemv_topk10_enabled():
+                from sglang.srt.layers.moe.topk import StandardTopKOutput
+                renorm = bool(self.topk.topk_config.renormalize)
+                can_defer_topk = getattr(self, "_can_defer_topk_marlin", None)
+                if can_defer_topk is None:
+                    w13_w = getattr(self.experts, "w13_weight", None)
+                    qm = getattr(self.experts, "quant_method", None)
+                    can_defer_topk = (
+                        w13_w is not None
+                        and w13_w.dtype == torch.int32
+                        and type(qm).__name__ == "ModelOptNvFp4FusedMoEMethod"
+                        and getattr(self.experts, "w13_bias", None) is None
+                        and getattr(self.experts, "w2_bias", None) is None
+                    )
+                    self._can_defer_topk_marlin = can_defer_topk
+                if can_defer_topk and _mw.moe_w4a16_gemv_enabled() and _mw.fuse_router_w13_enabled():
+                    M = hidden_states.shape[0]
+                    topk_weights = torch.empty(
+                        (M, 10), dtype=torch.float32, device=hidden_states.device
+                    )
+                    topk_ids = torch.empty(
+                        (M, 10), dtype=torch.int32, device=hidden_states.device
+                    )
+                    logits_buf = router_gemv_only(hidden_states, self.gate.weight.data)
+                    topk_output = StandardTopKOutput(
+                        topk_weights=topk_weights,
+                        topk_ids=topk_ids,
+                        router_logits=hidden_states.new_empty((M, 512)),
+                    )
+                    _mw._DEFER_TOPK_ACTIVE = True
+                    _mw._DEFER_TOPK_BOX[0] = (logits_buf, renorm)
+                    try:
+                        return self.experts(hidden_states, topk_output)
+                    finally:
+                        _mw._DEFER_TOPK_BOX[0] = None
+                        _mw._DEFER_TOPK_ACTIVE = False
+                topk_weights, topk_ids = router_gemv_topk10(
+                    hidden_states,
+                    self.gate.weight.data,
+                    renormalize=renorm,
+                )
+                topk_output = StandardTopKOutput(
+                    topk_weights=topk_weights,
+                    topk_ids=topk_ids,
+                    router_logits=hidden_states.new_empty((hidden_states.shape[0], 512)),
+                )
+                return self.experts(hidden_states, topk_output)
+
         # router_logits: (num_tokens, n_experts)
         router_logits, _ = self.gate(hidden_states)
         topk_output = self.topk(hidden_states, router_logits)
@@ -619,39 +711,253 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
         hidden_states: torch.Tensor,
         use_fused_gate: bool = False,
     ) -> torch.Tensor:
+        from sglang.kernels.ops.moe import moe_sum_shared_gate as _msg
+
+        # SM120 Zero-Fork Co-Launched MoE Super-Pipeline (M in {1, 2, 4}):
+        # Kernel 1: router (128 CTAs) + shared_up (640 CTAs) in 1 grid
+        # Kernel 2: W13tk (400 CTAs) + shared_down (320 CTAs) in 1 grid
+        # Kernel 3: W2_from_logits (160 CTAs) direct PDL child prefetching experts during Kernel 2 tail!
+        if (
+            not _SGLANG_EXPERIMENTAL_LORA_OPTI
+            and self.shared_expert is not None
+            and use_fused_gate
+            and self.shared_expert_gate is not None
+            and hidden_states.is_cuda
+            and hidden_states.dtype == torch.bfloat16
+            and hidden_states.is_contiguous()
+            and hidden_states.shape[0] <= int(os.environ.get("SGLANG_SM120_MOE_COLAUNCH_MAX_M", "1")) and hidden_states.shape[0] in (1, 2, 4)
+            and hidden_states.shape[1] == 2560
+            and not self.enable_shared_expert_fusion
+        ):
+            can_co = getattr(self, "_can_moe_colaunch_sm120", None)
+            if can_co is None:
+                from sglang.kernels.ops.moe.moe_colaunch_sm120 import moe_colaunch_sm120_enabled
+                sh_gu = getattr(self.shared_expert, "gate_up_proj", None)
+                sh_dn = getattr(self.shared_expert, "down_proj", None)
+                w13_w = getattr(self.experts, "w13_weight", None)
+                w2_w = getattr(self.experts, "w2_weight", None)
+                qm = getattr(self.experts, "quant_method", None)
+                can_co = (
+                    moe_colaunch_sm120_enabled()
+                    and sh_gu is not None
+                    and sh_dn is not None
+                    and getattr(sh_gu, "bias", None) is None
+                    and getattr(sh_dn, "bias", None) is None
+                    and getattr(sh_gu, "weight", None) is not None
+                    and getattr(sh_dn, "weight", None) is not None
+                    and getattr(sh_gu, "weight_scale_inv", None) is not None
+                    and getattr(sh_dn, "weight_scale_inv", None) is not None
+                    and sh_gu.weight.dtype == torch.float8_e4m3fn
+                    and sh_gu.weight.shape == (1280, 2560)
+                    and sh_dn.weight.dtype == torch.float8_e4m3fn
+                    and sh_dn.weight.shape == (2560, 640)
+                    and self.gate.weight.shape == (512, 2560)
+                    and self.gate.weight.dtype == torch.bfloat16
+                    and getattr(self.gate, "bias", None) is None
+                    and self.topk.topk_config.top_k == 10
+                    and (self.topk.topk_config.num_expert_group or 0) <= 1
+                    and self.topk.topk_config.correction_bias is None
+                    and self.topk.topk_config.custom_routing_function is None
+                    and self.topk.topk_config.routed_scaling_factor is None
+                    and w13_w is not None
+                    and w2_w is not None
+                    and w13_w.dtype == torch.int32
+                    and w2_w.dtype == torch.int32
+                    and type(qm).__name__ == "ModelOptNvFp4FusedMoEMethod"
+                    and getattr(self.experts, "w13_weight_scale", None) is not None
+                    and getattr(self.experts, "w13_weight_scale_2", None) is not None
+                    and getattr(self.experts, "w2_weight_scale", None) is not None
+                    and getattr(self.experts, "w2_weight_scale_2", None) is not None
+                    and getattr(self.experts, "w13_bias", None) is None
+                    and getattr(self.experts, "w2_bias", None) is None
+                )
+                self._can_moe_colaunch_sm120 = bool(can_co)
+            if can_co:
+                from sglang.kernels.ops.moe.moe_colaunch_sm120 import moe_colaunch_forward
+
+                out = moe_colaunch_forward(
+                    hidden_states,
+                    self.gate.weight.data,
+                    self.shared_expert.gate_up_proj.weight,
+                    self.shared_expert.gate_up_proj.weight_scale_inv,
+                    self.shared_expert.down_proj.weight,
+                    self.shared_expert.down_proj.weight_scale_inv,
+                    self.shared_expert_gate.weight.squeeze(),
+                    self.experts.w13_weight,
+                    self.experts.w13_weight_scale,
+                    self.experts.w13_weight_scale_2,
+                    self.experts.w2_weight,
+                    self.experts.w2_weight_scale,
+                    self.experts.w2_weight_scale_2,
+                    renormalize=bool(self.topk.topk_config.renormalize),
+                )
+                return out, None
+
+        # On SM120 low-M decode (M <= 4), running shared_expert -> router -> W13 -> W2_shared_gate
+        # on a single unbroken PDL stream avoids 96 cross-stream event sync barriers per step
+        # and SM contention between shared_expert and W13.
+        if (
+            not _SGLANG_EXPERIMENTAL_LORA_OPTI
+            and self.shared_expert is not None
+            and use_fused_gate
+            and self.shared_expert_gate is not None
+            and not getattr(self.experts, "inplace", getattr(getattr(self.experts, "moe_runner_config", None), "inplace", True))
+            and 1 <= hidden_states.shape[0] <= 4
+            and hidden_states.dtype == torch.bfloat16
+            and hidden_states.shape[-1] == 2560
+            and hidden_states.is_contiguous()
+            and _msg.moe_sum_shared_gate_enabled()
+            and os.environ.get("SGLANG_SM120_MOE_SINGLE_STREAM", "0") == "1"
+        ):
+            from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
+
+            shared_output = self._forward_shared_experts(hidden_states, apply_gate=False)
+            _msg._DEFER_BOX[0] = None
+            _msg._DEFER_ACTIVE = True
+            _mw._DEFER_W2_BOX[0] = None
+            _mw._DEFER_W2_ACTIVE = _mw.moe_w4a16_gemv_enabled()
+            try:
+                router_output = self._forward_router_experts(hidden_states)
+            finally:
+                _msg._DEFER_ACTIVE = False
+                _mw._DEFER_W2_ACTIVE = False
+            w2_pack = _mw._DEFER_W2_BOX[0]
+            _mw._DEFER_W2_BOX[0] = None
+            routed_3d = _msg._DEFER_BOX[0]
+            _msg._DEFER_BOX[0] = None
+            if w2_pack is not None:
+                inter, w2, w2_scale, w2_gscale, topk_ids, topk_weights = w2_pack
+                _mw.moe_w4a16_w2_reduce_shared_gate(
+                    inter,
+                    w2,
+                    w2_scale,
+                    w2_gscale,
+                    topk_ids,
+                    topk_weights,
+                    shared_output,
+                    hidden_states,
+                    self.shared_expert_gate.weight.squeeze(),
+                    router_output,
+                    mode=-1,
+                )
+                return router_output, None
+            elif routed_3d is not None:
+                _msg.moe_sum_shared_gate(
+                    routed_3d,
+                    shared_output,
+                    hidden_states,
+                    self.shared_expert_gate.weight.squeeze(),
+                    router_output,
+                )
+                return router_output, None
+            return router_output, shared_output
+
         current_stream = torch.cuda.current_stream()
         self.alt_stream.wait_stream(current_stream)
-        shared_output = (
-            self._forward_shared_experts(
-                hidden_states.clone(), apply_gate=not use_fused_gate
-            )
-            if self.shared_expert is not None
-            else None
+        # When experts.inplace is False (true whenever shared_expert is separate),
+        # experts never mutates hidden_states, so skip the redundant .clone() copy!
+        shared_in = hidden_states if not getattr(self.experts, "inplace", getattr(getattr(self.experts, "moe_runner_config", None), "inplace", True)) else hidden_states.clone()
+        # Run short shared_expert (~6 us) on alt_stream so the critical path
+        # (hc_mix -> router -> topk -> w13_silu -> w2_reduce -> hc_cn) stays 100%
+        # on current_stream with unbroken PDL overlap and zero fork/join stall!
+        use_alt_shared = (
+            not _SGLANG_EXPERIMENTAL_LORA_OPTI
+            and self.shared_expert is not None
+            and not getattr(self.experts, "inplace", getattr(getattr(self.experts, "moe_runner_config", None), "inplace", True))
+            and os.environ.get("SGLANG_SM120_MOE_CRITICAL_PDL_STREAM", "1") == "1"
         )
-
-        # ===== TO BE REFACTORED ====
-        # Shared-add overlap (SGLANG_OPT_LORA_SHARED_ADD_OVERLAP): hand the add to the LoRA
-        # MoE dispatch so it overlaps the down-LoRA shrink on the alt stream.
-        staged = False
-        if shared_output is not None and _SGLANG_EXPERIMENTAL_LORA_OPTI:
-            from sglang.srt.lora.trtllm_lora_temp.shared_add_overlap import (
-                shared_add_overlap_enabled,
-                stage_shared_expert_add,
-                unstage_shared_expert_add,
+        if use_alt_shared:
+            with torch.cuda.stream(self.alt_stream):
+                shared_output = self._forward_shared_experts(
+                    shared_in, apply_gate=not use_fused_gate
+                )
+            staged = False
+        else:
+            shared_output = (
+                self._forward_shared_experts(
+                    shared_in, apply_gate=not use_fused_gate
+                )
+                if self.shared_expert is not None
+                else None
             )
+            staged = False
+            if shared_output is not None and _SGLANG_EXPERIMENTAL_LORA_OPTI:
+                from sglang.srt.lora.trtllm_lora_temp.shared_add_overlap import (
+                    shared_add_overlap_enabled,
+                    stage_shared_expert_add,
+                    unstage_shared_expert_add,
+                )
 
-            if shared_add_overlap_enabled():
-                stage_shared_expert_add(shared_output, current_stream)
-                staged = True
-        # ===== END TO BE REFACTORED ====
+                if shared_add_overlap_enabled():
+                    stage_shared_expert_add(shared_output, current_stream)
+                    staged = True
 
-        with torch.cuda.stream(self.alt_stream):
-            router_output = self._forward_router_experts(hidden_states)
+        can_fuse_sum_gate = (
+            _msg.moe_sum_shared_gate_enabled()
+            and use_fused_gate
+            and shared_output is not None
+            and not staged
+            and self.shared_expert_gate is not None
+            and hidden_states.dtype == torch.bfloat16
+            and hidden_states.shape[-1] == 2560
+            and hidden_states.is_contiguous()
+            and shared_output.is_contiguous()
+        )
+        from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
+
+        _msg._DEFER_BOX[0] = None
+        _msg._DEFER_ACTIVE = can_fuse_sum_gate
+        _mw._DEFER_W2_BOX[0] = None
+        _mw._DEFER_W2_ACTIVE = can_fuse_sum_gate and _mw.moe_w4a16_gemv_enabled()
+        try:
+            if use_alt_shared:
+                router_output = self._forward_router_experts(hidden_states)
+            else:
+                with torch.cuda.stream(self.alt_stream):
+                    router_output = self._forward_router_experts(hidden_states)
+        finally:
+            _msg._DEFER_ACTIVE = False
+            _mw._DEFER_W2_ACTIVE = False
 
         current_stream.wait_stream(self.alt_stream)
+        if use_alt_shared and shared_output is not None:
+            shared_output.record_stream(current_stream)
+        w2_pack = _mw._DEFER_W2_BOX[0]
+        _mw._DEFER_W2_BOX[0] = None
+        routed_3d = _msg._DEFER_BOX[0]
+        _msg._DEFER_BOX[0] = None
+        if w2_pack is not None:
+            inter, w2, w2_scale, w2_gscale, topk_ids, topk_weights = w2_pack
+            if not use_alt_shared:
+                inter.record_stream(current_stream)
+                topk_ids.record_stream(current_stream)
+                topk_weights.record_stream(current_stream)
+            _mw.moe_w4a16_w2_reduce_shared_gate(
+                inter,
+                w2,
+                w2_scale,
+                w2_gscale,
+                topk_ids,
+                topk_weights,
+                shared_output,
+                hidden_states,
+                self.shared_expert_gate.weight.squeeze(),
+                router_output,
+                mode=-1,
+            )
+            shared_output = None
+        elif routed_3d is not None:
+            routed_3d.record_stream(current_stream)
+            _msg.moe_sum_shared_gate(
+                routed_3d,
+                shared_output,
+                hidden_states,
+                self.shared_expert_gate.weight.squeeze(),
+                router_output,
+            )
+            shared_output = None
 
         if staged and unstage_shared_expert_add() is None:
-            # The dispatch consumed the staging (add already enqueued); skip the caller's add.
             shared_output = None
 
         return router_output, shared_output

@@ -2331,7 +2331,7 @@ class ModelOptNvFp4FusedMoEMethod(FusedMoEMethodBase):
         # TRTLLM replaces blockscale_swizzled with an alias to weight_scale
         # during process_weights_after_loading, so skip the expensive
         # swizzle+allocate here to avoid GPU memory fragmentation
-        if self.enable_flashinfer_trtllm_moe:
+        if self.enable_flashinfer_trtllm_moe or getattr(self, "_moe_runner_backend", get_moe_runner_backend()).is_marlin():
             layer.w13_blockscale_swizzled = None
         else:
             layer.w13_blockscale_swizzled = Parameter(
@@ -2351,7 +2351,7 @@ class ModelOptNvFp4FusedMoEMethod(FusedMoEMethodBase):
         )
         layer.register_parameter("w2_weight_scale", w2_weight_scale)
 
-        if self.enable_flashinfer_trtllm_moe:
+        if self.enable_flashinfer_trtllm_moe or getattr(self, "_moe_runner_backend", get_moe_runner_backend()).is_marlin():
             layer.w2_blockscale_swizzled = None
         else:
             layer.w2_blockscale_swizzled = Parameter(
@@ -2467,7 +2467,7 @@ class ModelOptNvFp4FusedMoEMethod(FusedMoEMethodBase):
                 "w13_weight_scale_2",
                 w13_weight_scale_2.contiguous(),
             )
-            prepare_moe_nvfp4_layer_for_marlin(layer)
+            prepare_moe_nvfp4_layer_for_marlin(layer, reuse_input_storage=True)
             return
 
         # Calculate input scales based on strategy

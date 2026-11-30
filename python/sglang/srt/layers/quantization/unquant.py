@@ -424,6 +424,15 @@ class UnquantizedLinearMethod(LinearMethodBase):
         elif _use_aiter and type(layer.weight.data) is torch.Tensor:
             return tgemm.mm(x, layer.weight, bias, otype=x.dtype)
 
+        if not torch.compiler.is_compiling():
+            from sglang.kernels.ops.gemm.bf16_gemv_sm120 import (
+                bf16_gemv_sm120,
+                bf16_gemv_sm120_supported,
+            )
+
+            if bf16_gemv_sm120_supported(x, layer.weight, bias):
+                return bf16_gemv_sm120(x, layer.weight)
+
         elif (
             get_bf16_gemm_backend().is_cutedsl()
             and x.is_cuda

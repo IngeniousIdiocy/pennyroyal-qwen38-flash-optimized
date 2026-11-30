@@ -670,6 +670,35 @@ class Qwen3_5GatedDeltaNet(nn.Module):
 
         seq_len, _ = hidden_states.shape
         if (
+            1 <= seq_len <= 4
+            and hidden_states.is_cuda
+            and hidden_states.dtype == torch.bfloat16
+            and hidden_states.is_contiguous()
+            and getattr(self.in_proj_qkvz, "bias", None) is None
+            and getattr(self.in_proj_ba, "bias", None) is None
+            and getattr(self.in_proj_qkvz, "weight_scale_inv", None) is not None
+            and self.in_proj_qkvz.weight.dtype == torch.float8_e4m3fn
+            and self.in_proj_ba.weight.dtype == torch.bfloat16
+        ):
+            from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                mxfp8_w8a16_gemv_with_bf16_aux,
+                mxfp8_w8a16_gemv_with_bf16_aux_supported,
+            )
+
+            if mxfp8_w8a16_gemv_with_bf16_aux_supported(
+                hidden_states,
+                self.in_proj_qkvz.weight,
+                self.in_proj_qkvz.weight_scale_inv,
+                self.in_proj_ba.weight,
+            ):
+                return mxfp8_w8a16_gemv_with_bf16_aux(
+                    hidden_states,
+                    self.in_proj_qkvz.weight,
+                    self.in_proj_qkvz.weight_scale_inv,
+                    self.in_proj_ba.weight,
+                )
+
+        if (
             self.alt_stream is not None
             and get_is_capture_mode()
             and seq_len < DUAL_STREAM_TOKEN_THRESHOLD
@@ -747,15 +776,23 @@ class Qwen3_5GatedDeltaNet(nn.Module):
         z_shape_og = z.shape
         # reshape input data into 2D tensor
         core_attn_out = core_attn_out.reshape(-1, core_attn_out.shape[-1])
-        z = z.reshape(-1, z.shape[-1])
+        if (
+            z.dim() == 3
+            and not z.is_contiguous()
+            and z.stride(-1) == 1
+            and core_attn_out.shape == (z.shape[0] * z.shape[1], z.shape[2])
+        ):
+            core_attn_out = self.norm(core_attn_out, z)
+        else:
+            z = z.reshape(-1, z.shape[-1])
 
-        # Add padding for DP-Attn
-        if core_attn_out.shape != z.shape:
-            core_attn_out_pad = torch.zeros_like(z)
-            core_attn_out_pad[: core_attn_out.shape[0], :] = core_attn_out
-            core_attn_out = core_attn_out_pad
+            # Add padding for DP-Attn
+            if core_attn_out.shape != z.shape:
+                core_attn_out_pad = torch.zeros_like(z)
+                core_attn_out_pad[: core_attn_out.shape[0], :] = core_attn_out
+                core_attn_out = core_attn_out_pad
 
-        core_attn_out = self.norm(core_attn_out, z)
+            core_attn_out = self.norm(core_attn_out, z)
         core_attn_out = core_attn_out.reshape(z_shape_og)
         core_attn_out = core_attn_out.reshape(*core_attn_out.shape[:-2], -1)
 
@@ -773,21 +810,97 @@ class Qwen3_5GatedDeltaNet(nn.Module):
         2. Core attention (custom op)
         3. Output projection
         """
-        projected_states_qkvz, projected_states_ba = self._forward_input_proj(
-            hidden_states
-        )
-
-        if _is_xpu and get_exec().mamba.linear_attn_backend == "intel_xpu":
+        _direct_ba_done = False
+        if (
+            forward_batch.forward_mode.is_target_verify()
+            and not _is_xpu
+            and not _is_npu
+            and not _is_cpu
+            and isinstance(hidden_states, torch.Tensor)
+            and hidden_states.dim() == 2
+            and 1 <= hidden_states.shape[0] <= 4
+            and hidden_states.is_cuda
+            and hidden_states.dtype == torch.bfloat16
+            and hidden_states.is_contiguous()
+            and self.num_v_heads // self.num_k_heads in _GDN_FUSED_QKVZBA_RATIOS
+            and getattr(self.in_proj_qkvz, "bias", None) is None
+            and getattr(self.in_proj_ba, "bias", None) is None
+            and getattr(self.in_proj_qkvz, "weight_scale_inv", None) is not None
+            and self.in_proj_qkvz.weight.dtype == torch.float8_e4m3fn
+            and self.in_proj_ba.weight.dtype == torch.bfloat16
+        ):
+            from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                mxfp8_w8a16_gemv_with_bf16_aux_split,
+                mxfp8_w8a16_gemv_with_bf16_aux_supported,
+            )
             from sglang.srt.model_executor.forward_context import get_attn_backend
 
-            backend = get_attn_backend()
-            backend = getattr(backend, "linear_attn_backend", backend)
-            if backend.supports_fused_gdn(self.attn, forward_batch):
-                return self._forward_xpu(
-                    backend, projected_states_qkvz, projected_states_ba, forward_batch
+            num_k_heads_tp = triton.cdiv(self.num_k_heads, self.attn_tp_size)
+            num_v_heads_tp = triton.cdiv(self.num_v_heads, self.attn_tp_size)
+            if (
+                self.in_proj_ba.weight.shape[0] == 2 * num_v_heads_tp
+                and mxfp8_w8a16_gemv_with_bf16_aux_supported(
+                    hidden_states,
+                    self.in_proj_qkvz.weight,
+                    self.in_proj_qkvz.weight_scale_inv,
+                    self.in_proj_ba.weight,
                 )
+            ):
+                _backend = get_attn_backend()
+                _lin_backend = getattr(_backend, "linear_attn_backend", _backend)
+                _get_stash = getattr(
+                    _lin_backend, "get_or_alloc_fi_recovery_ba_stash", None
+                )
+                _ba_stash = (
+                    _get_stash(
+                        self.attn,
+                        forward_batch,
+                        hidden_states.shape[0],
+                        num_v_heads_tp,
+                        hidden_states.dtype,
+                        hidden_states.device,
+                    )
+                    if _get_stash is not None
+                    else None
+                )
+                if _ba_stash is not None:
+                    b, a = _ba_stash
+                    projected_states_qkvz = mxfp8_w8a16_gemv_with_bf16_aux_split(
+                        hidden_states,
+                        self.in_proj_qkvz.weight,
+                        self.in_proj_qkvz.weight_scale_inv,
+                        self.in_proj_ba.weight,
+                        b,
+                        a,
+                    )
+                    qkv_dim_t = (
+                        num_k_heads_tp * self.head_k_dim * 2
+                        + num_v_heads_tp * self.head_v_dim
+                    )
+                    mixed_qkv = projected_states_qkvz[:, :qkv_dim_t]
+                    z = projected_states_qkvz[:, qkv_dim_t:].view(
+                        hidden_states.shape[0], num_v_heads_tp, self.head_v_dim
+                    )
+                    _direct_ba_done = True
 
-        if (
+        if not _direct_ba_done:
+            projected_states_qkvz, projected_states_ba = self._forward_input_proj(
+                hidden_states
+            )
+
+            if _is_xpu and get_exec().mamba.linear_attn_backend == "intel_xpu":
+                from sglang.srt.model_executor.forward_context import get_attn_backend
+
+                backend = get_attn_backend()
+                backend = getattr(backend, "linear_attn_backend", backend)
+                if backend.supports_fused_gdn(self.attn, forward_batch):
+                    return self._forward_xpu(
+                        backend, projected_states_qkvz, projected_states_ba, forward_batch
+                    )
+
+        if _direct_ba_done:
+            pass
+        elif (
             self.num_v_heads // self.num_k_heads in _GDN_FUSED_QKVZBA_RATIOS
             and not _is_npu
         ):
@@ -817,29 +930,102 @@ class Qwen3_5GatedDeltaNet(nn.Module):
             )
             mixed_qkv = torch.cat((query, key, value), dim=-1)
 
-        core_attn_out = self.attn(
-            forward_batch,
-            mixed_qkv=mixed_qkv,
-            a=a,
-            b=b,
+        from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+            gdn_gated_norm_out_proj_supported,
+            gdn_gated_norm_pdl_d128,
+            gdn_gated_norm_pdl_supported,
+            mxfp8_w8a16_gemv,
+            mxfp8_w8a16_gemv_gated_norm_k6144,
         )
+
+        fused_norm_done = [False]
+        if (
+            forward_batch.forward_mode.is_decode_or_idle()
+            and mixed_qkv.shape == (1, 10240)
+            and z.dim() == 3
+            and z.shape == (1, 48, 128)
+            and z.stride(-1) == 1
+            and getattr(self.norm, "weight", None) is not None
+            and self.norm.weight.shape == (128,)
+            and getattr(self.norm, "bias", None) is None
+            and getattr(self.norm, "group_size", None) is None
+            and getattr(self.norm, "norm_before_gate", False)
+                and os.environ.get("SGLANG_SM120_GDN_FUSE_NORM", "0") == "1"
+            and getattr(self.out_proj, "weight", None) is not None
+            and self.out_proj.weight.dtype == torch.float8_e4m3fn
+            and getattr(self.out_proj, "weight_scale_inv", None) is not None
+        ):
+            core_attn_out = self.attn(
+                forward_batch,
+                mixed_qkv=mixed_qkv,
+                a=a,
+                b=b,
+                fused_norm_z=z,
+                fused_norm_w=self.norm.weight,
+                fused_norm_eps=self.norm.eps,
+                fused_norm_is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
+                fused_norm_done=fused_norm_done,
+            )
+            if fused_norm_done[0]:
+                return mxfp8_w8a16_gemv(
+                    core_attn_out.reshape(1, 6144),
+                    self.out_proj.weight,
+                    self.out_proj.weight_scale_inv,
+                )
+        else:
+            core_attn_out = self.attn(
+                forward_batch,
+                mixed_qkv=mixed_qkv,
+                a=a,
+                b=b,
+            )
+
+        if gdn_gated_norm_out_proj_supported(core_attn_out, z, self.norm, self.out_proj):
+            return mxfp8_w8a16_gemv_gated_norm_k6144(
+                core_attn_out,
+                z,
+                self.norm.weight,
+                self.norm.eps,
+                self.out_proj.weight,
+                self.out_proj.weight_scale_inv,
+                is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
+            )
+
+        if gdn_gated_norm_pdl_supported(core_attn_out, z, self.norm):
+            normed = gdn_gated_norm_pdl_d128(
+                core_attn_out,
+                z,
+                self.norm.weight,
+                self.norm.eps,
+                is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
+            )
+            output, _ = self.out_proj(normed)
+            return output
 
         z_shape_og = z.shape
         # reshape input data into 2D tensor
         core_attn_out = core_attn_out.reshape(-1, core_attn_out.shape[-1])
-        z = z.reshape(-1, z.shape[-1])
+        if (
+            z.dim() == 3
+            and not z.is_contiguous()
+            and z.stride(-1) == 1
+            and core_attn_out.shape == (z.shape[0] * z.shape[1], z.shape[2])
+        ):
+            core_attn_out = self.norm(core_attn_out, z)
+        else:
+            z = z.reshape(-1, z.shape[-1])
 
-        # Add padding for DP-Attn
-        if core_attn_out.shape != z.shape:
-            core_attn_out_pad = torch.zeros_like(z)
-            core_attn_out_pad[: core_attn_out.shape[0], :] = core_attn_out
-            core_attn_out = core_attn_out_pad
+            # Add padding for DP-Attn
+            if core_attn_out.shape != z.shape:
+                core_attn_out_pad = torch.zeros_like(z)
+                core_attn_out_pad[: core_attn_out.shape[0], :] = core_attn_out
+                core_attn_out = core_attn_out_pad
 
-        fused = self._norm_out_proj_fused(core_attn_out, z, z_shape_og)
-        if fused is not None:
-            return fused
+            fused = self._norm_out_proj_fused(core_attn_out, z, z_shape_og)
+            if fused is not None:
+                return fused
 
-        core_attn_out = self.norm(core_attn_out, z)
+            core_attn_out = self.norm(core_attn_out, z)
         core_attn_out = core_attn_out.reshape(z_shape_og)
         core_attn_out = core_attn_out.reshape(
             *core_attn_out.shape[:-2],

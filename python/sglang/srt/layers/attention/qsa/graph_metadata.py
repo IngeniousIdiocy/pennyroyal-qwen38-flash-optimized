@@ -89,13 +89,14 @@ def _qsa_graph_layout_kernel(
     num_padding,
     extend_len,  # uniform extend length (target verify); 0 -> extend_lens_ptr
     MODE: tl.constexpr,  # 0 = decode, 1 = target verify, 2 = draft extend
+    SEQ_LEN_ADD: tl.constexpr = 0,
 ):
     pid = tl.program_id(0)
 
     if MODE == 0:
         if pid < bs:
             real = pid < bs - num_padding
-            seq_len = tl.load(seq_lens_ptr + pid).to(tl.int32)
+            seq_len = tl.load(seq_lens_ptr + pid).to(tl.int32) + SEQ_LEN_ADD
             req = tl.load(req_pool_ptr + pid).to(tl.int64)
             # Padding rows alias request slot 0: it is never allocated, so
             # its pending-ring rows are the inert dump for their state
@@ -207,10 +208,6 @@ def _qsa_graph_row_metadata_kernel(
     if write_scalars:
         tl.store(write_locs_ptr + row, write_loc)
         tl.store(logical_positions_ptr + row, current)
-        # One compression group is one ring group, so every member of this row's
-        # group shares the group index of the row's own position (mirrors
-        # qsa.metadata.pending_ring_slot; both must move together with the
-        # pool's ring capacity).
         ring_span = RATIO * NUM_GROUPS
         group = ((current // RATIO) % NUM_GROUPS).to(tl.int64)
         tl.store(
@@ -229,22 +226,22 @@ def _qsa_graph_row_metadata_kernel(
     table_row = page_table_ptr + row.to(tl.int64) * max_pages
     offs = tl.arange(0, PAGE_BLOCK)
     row_width_pages = req_to_token_row_stride // FULL_PAGE
-    # Entries at or past the row's own width are masked out in both launches.
-    page_limit = tl.minimum(max_pages, row_width_pages)
+    # Bound page-table copies to active pages for the current seq_len.
+    active_pages = tl.minimum(
+        tl.maximum((seq_len + FULL_PAGE - 1) // FULL_PAGE, 1),
+        tl.minimum(max_pages, row_width_pages),
+    )
     if PAGE_PARALLEL:
-        # Each program owns exactly the slice the serial loop visited on trip
-        # page_pid, so every store writes the serial launch's value at the same
-        # address.
         idx = page_pid * PAGE_BLOCK + offs
-        valid = idx < page_limit
+        valid = idx < active_pages
         loc = tl.load(
             req_to_token_ptr + token_row + idx * FULL_PAGE, mask=valid, other=0
         )
         tl.store(table_row + idx, tl.maximum(loc // FULL_PAGE, 0), mask=valid)
     else:
-        for p0 in range(0, max_pages, PAGE_BLOCK):
+        for p0 in range(0, active_pages, PAGE_BLOCK):
             idx = p0 + offs
-            valid = idx < page_limit
+            valid = idx < active_pages
             loc = tl.load(
                 req_to_token_ptr + token_row + idx * FULL_PAGE, mask=valid, other=0
             )
@@ -272,6 +269,7 @@ def launch_graph_metadata(
     metadata,
     req_to_token,
     pool,
+    seq_len_add: int = 0,
 ) -> None:
     """Launch the two metadata kernels for one graph bucket.
 
@@ -302,6 +300,7 @@ def launch_graph_metadata(
         num_padding,
         extend_len,
         MODE=mode,
+        SEQ_LEN_ADD=seq_len_add,
         num_warps=1,
     )
     _qsa_graph_row_metadata_kernel[

@@ -243,7 +243,7 @@ class GatedResidual(HyperConnectionBase):
         self._mix_compute = torch.compile(_mix_compute)
         self._combine_compute = torch.compile(_combine_compute)
 
-    def mix(self, hyper_input: torch.Tensor):
+    def mix(self, hyper_input: torch.Tensor, prenormed: Optional[torch.Tensor] = None):
         assert hyper_input.shape[-1] == self.hc_count * self.hidden_size
         if hyper_input.shape[0] == 0:
             mixed_input = hyper_input.new_empty(
@@ -251,18 +251,27 @@ class GatedResidual(HyperConnectionBase):
             )
             return mixed_input, (hyper_input, hyper_input)
 
-        # Donor HC MIX2: one launch each for the per-branch norm, the split-K
-        # down projection and the up projection, reading the resident rowwise
-        # FP8 mix weights and their row scales as they stand. Resolved per call
-        # (a weight update replaces Parameter and scales together) and checked
-        # before the separate normalization below, because K0 *is* that
-        # normalization; it hands back the same (hyper_input, normed) residuals
-        # the combine path consumes.
         w_down = self.input_mix_weight_down.weight
         w_up = self.input_mix_weight_up.weight
         norm_w = self.hc_norm.weight
-        if hc_norm_mix2_supported(
-            hyper_input, norm_w, w_down, w_up, self.hc_count, self.hidden_size
+        _sm120_mix_active = False
+        if (
+            prenormed is None
+            and hasattr(self, "block_inject_weight")
+            and self.block_inject_weight.weight.dtype == torch.bfloat16
+        ):
+            from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
+                hc_mix_sm120_supported,
+            )
+            _sm120_mix_active = hc_mix_sm120_supported(
+                hyper_input, w_down, w_up, self.hc_count, self.hidden_size
+            )
+        if (
+            prenormed is None
+            and not _sm120_mix_active
+            and hc_norm_mix2_supported(
+                hyper_input, norm_w, w_down, w_up, self.hc_count, self.hidden_size
+            )
         ):
             mixed_input, hyper_input_normed = hc_norm_mix2(
                 hyper_input,
@@ -278,7 +287,9 @@ class GatedResidual(HyperConnectionBase):
                 hyper_input_normed,
             )
 
-        if self.config.hc_per_branch_norm:
+        if prenormed is not None:
+            hyper_input_normed = prenormed
+        elif self.config.hc_per_branch_norm:
             hyper_input_normed = self.hc_norm(hyper_input)
         else:
             hyper_input_normed = self.hc_norm(
@@ -311,6 +322,28 @@ class GatedResidual(HyperConnectionBase):
             self.input_mix_weight_down.weight,
             self.input_mix_weight_up.weight,
         ):
+            precomputed_alpha = None
+            if hasattr(self, "block_inject_weight") and self.block_inject_weight.weight.dtype == torch.bfloat16:
+                from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
+                    hc_mix_sm120_supported,
+                    hc_mix_sm120_with_inject,
+                )
+                if hc_mix_sm120_supported(
+                    hyper_input_normed,
+                    self.input_mix_weight_down.weight,
+                    self.input_mix_weight_up.weight,
+                    self.hc_count,
+                    self.hidden_size,
+                ):
+                    mixed_input, precomputed_alpha = hc_mix_sm120_with_inject(
+                        hyper_input_normed,
+                        self.input_mix_weight_down.weight,
+                        self.input_mix_weight_up.weight,
+                        self.block_inject_weight.weight.data,
+                        self.hc_count,
+                        self.hidden_size,
+                    )
+                    return mixed_input, (hyper_input, hyper_input_normed, precomputed_alpha)
             mixed_input = fused_hc_mix(
                 hyper_input_normed,
                 self.input_mix_weight_down.weight,
@@ -346,8 +379,119 @@ class GatedResidual(HyperConnectionBase):
             ).to(self.params_dtype)
         return mixed_input, (hyper_input, hyper_input_normed)
 
+    def combine_and_norm(
+        self, block_output: torch.Tensor, residuals, next_hc: "GatedResidual"
+    ):
+        """Fused combine + next GatedResidual's per-branch hc_norm when eligible."""
+        if len(residuals) == 3:
+            hyper_input, hyper_input_normed, precomputed_alpha = residuals
+        else:
+            hyper_input, hyper_input_normed = residuals
+            precomputed_alpha = None
+        if (
+            block_output.shape[0] > 0
+            and next_hc.config.hc_per_branch_norm
+        ):
+            from sglang.kernels.ops.elementwise.hc_combine_apply_norm import (
+                hc_combine_apply_norm,
+                hc_combine_apply_norm_precomputed,
+                hc_combine_apply_norm_supported,
+            )
+
+            if hc_combine_apply_norm_supported(
+                block_output,
+                hyper_input,
+                hyper_input_normed,
+                self.block_inject_weight.weight,
+                next_hc.hc_norm.weight,
+                self.hc_count,
+                self.hidden_size,
+            ):
+                if precomputed_alpha is not None:
+                    return hc_combine_apply_norm_precomputed(
+                        block_output,
+                        hyper_input,
+                        precomputed_alpha,
+                        next_hc.hc_norm.weight.data,
+                        next_hc.hc_norm.variance_epsilon,
+                    )
+                return hc_combine_apply_norm(
+                    block_output,
+                    hyper_input,
+                    hyper_input_normed,
+                    self.block_inject_weight.weight.data,
+                    next_hc.hc_norm.weight.data,
+                    next_hc.hc_norm.variance_epsilon,
+                )
+        combined = self.combine(block_output, (hyper_input, hyper_input_normed))
+        return combined, None
+
+    def combine_and_mix(
+        self, block_output: torch.Tensor, residuals, next_hc: "GatedResidual"
+    ):
+        """Fused combine + next GatedResidual's per-branch hc_norm + next mix when eligible."""
+        if (
+            len(residuals) == 3
+            and block_output.shape[0] > 0
+            and next_hc.config.hc_per_branch_norm
+            and hasattr(next_hc, "input_mix_weight_down")
+            and hasattr(next_hc, "input_mix_weight_up")
+        ):
+            hyper_input, _hyper_input_normed, precomputed_alpha = residuals
+            if precomputed_alpha is not None:
+                from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
+                    hc_mix_cn_sm120,
+                    hc_mix_cn_sm120_supported,
+                    hc_mix_cn_sm120_with_inject,
+                )
+
+                if hc_mix_cn_sm120_supported(
+                    block_output,
+                    hyper_input,
+                    precomputed_alpha,
+                    next_hc.hc_norm.weight,
+                    next_hc.input_mix_weight_down.weight,
+                    next_hc.input_mix_weight_up.weight,
+                    self.hc_count,
+                    self.hidden_size,
+                ):
+                    if (
+                        hasattr(next_hc, "block_inject_weight")
+                        and next_hc.block_inject_weight.weight.dtype == torch.bfloat16
+                    ):
+                        mixed_input, out_r, out_n, next_alpha = hc_mix_cn_sm120_with_inject(
+                            block_output,
+                            hyper_input,
+                            precomputed_alpha,
+                            next_hc.hc_norm.weight.data,
+                            next_hc.hc_norm.variance_epsilon,
+                            next_hc.input_mix_weight_down.weight,
+                            next_hc.input_mix_weight_up.weight,
+                            next_hc.block_inject_weight.weight.data,
+                            self.hc_count,
+                            self.hidden_size,
+                        )
+                        return mixed_input, (out_r, out_n, next_alpha)
+                    mixed_input, out_r, out_n = hc_mix_cn_sm120(
+                        block_output,
+                        hyper_input,
+                        precomputed_alpha,
+                        next_hc.hc_norm.weight.data,
+                        next_hc.hc_norm.variance_epsilon,
+                        next_hc.input_mix_weight_down.weight,
+                        next_hc.input_mix_weight_up.weight,
+                        self.hc_count,
+                        self.hidden_size,
+                    )
+                    return mixed_input, (out_r, out_n)
+        hidden_states, prenormed = self.combine_and_norm(block_output, residuals, next_hc)
+        return next_hc.mix(hidden_states, prenormed=prenormed)
+
     def combine(self, block_output: torch.Tensor, residuals) -> torch.Tensor:
-        hyper_input, hyper_input_normed = residuals
+        if len(residuals) == 3:
+            hyper_input, hyper_input_normed, _ = residuals
+        else:
+            hyper_input, hyper_input_normed = residuals
         assert hyper_input.shape[-1] == self.hc_count * self.hidden_size
         assert block_output.shape[-1] == self.hidden_size
         if block_output.shape[0] == 0:

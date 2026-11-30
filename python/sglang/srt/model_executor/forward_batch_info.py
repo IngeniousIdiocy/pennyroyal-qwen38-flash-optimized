@@ -36,6 +36,8 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set, Tuple, Un
 
 import torch
 
+_MROPE_ZERO_1D_CACHE: Dict[torch.device, torch.Tensor] = {}
+
 from sglang.kernels.ops.attention.position import compute_position_triton
 from sglang.srt.configs.hybrid_arch import mambaish_config
 from sglang.srt.environ import envs
@@ -1132,15 +1134,35 @@ class ForwardBatch(ForwardBatchDeepSeekMHAMixin):
                 (batch_size, 1), dtype=torch.int64, device=device
             )
         else:
-            mrope_deltas = [
-                (
-                    torch.zeros(1, dtype=torch.int64)
-                    if mm_inputs[i] is None
-                    else mm_inputs[i].mrope_position_delta.squeeze(0)
-                )
-                for i in range(batch_size)
-            ]
-            mrope_delta_tensor = torch.stack(mrope_deltas, dim=0).to(device=device)
+            # Cache each request's constant mrope_position_delta on GPU once so
+            # multimodal decode never issues synchronous pageable H2D copies
+            # (.to(device)) on every MTP verify/draft/extend step.
+            mrope_deltas = []
+            for i in range(batch_size):
+                mm = mm_inputs[i]
+                if mm is None:
+                    z = _MROPE_ZERO_1D_CACHE.get(device)
+                    if z is None:
+                        z = torch.zeros(1, dtype=torch.int64, device=device)
+                        _MROPE_ZERO_1D_CACHE[device] = z
+                    mrope_deltas.append(z)
+                else:
+                    src = mm.mrope_position_delta
+                    cached = getattr(mm, "_mrope_position_delta_gpu", None)
+                    if (
+                        cached is None
+                        or getattr(mm, "_mrope_position_delta_gpu_dev", None) != device
+                        or getattr(mm, "_mrope_position_delta_gpu_src", None) is not src
+                    ):
+                        cached = src.reshape(1).to(dtype=torch.int64, device=device)
+                        mm._mrope_position_delta_gpu = cached
+                        mm._mrope_position_delta_gpu_src = src
+                        mm._mrope_position_delta_gpu_dev = device
+                    mrope_deltas.append(cached)
+            if batch_size == 1:
+                mrope_delta_tensor = mrope_deltas[0].unsqueeze(0)
+            else:
+                mrope_delta_tensor = torch.stack(mrope_deltas, dim=0)
         next_input_positions = (
             (seq_positions + mrope_delta_tensor).flatten().unsqueeze(0).repeat(3, 1)
         )
@@ -1218,13 +1240,30 @@ class ForwardBatch(ForwardBatchDeepSeekMHAMixin):
             return
 
         if not has_precomputed_mrope:
-            # Compute all requests together to avoid per-request Python loops.
-            deltas_list = [0] * batch_size
-            for i, mm in enumerate(mm_inputs):
-                deltas_list[i] = mm.mrope_position_delta.item() if mm is not None else 0
-            deltas = torch.tensor(
-                deltas_list, dtype=torch.int64, device=model_runner.device
-            )
+            # Reuse GPU-cached mrope_position_delta per request (zero .item()/H2D syncs).
+            dev = model_runner.device
+            delta_tensors = []
+            for mm in mm_inputs:
+                if mm is None:
+                    z = _MROPE_ZERO_1D_CACHE.get(dev)
+                    if z is None:
+                        z = torch.zeros(1, dtype=torch.int64, device=dev)
+                        _MROPE_ZERO_1D_CACHE[dev] = z
+                    delta_tensors.append(z)
+                else:
+                    src = mm.mrope_position_delta
+                    cached = getattr(mm, "_mrope_position_delta_gpu", None)
+                    if (
+                        cached is None
+                        or getattr(mm, "_mrope_position_delta_gpu_dev", None) != dev
+                        or getattr(mm, "_mrope_position_delta_gpu_src", None) is not src
+                    ):
+                        cached = src.reshape(1).to(dtype=torch.int64, device=dev)
+                        mm._mrope_position_delta_gpu = cached
+                        mm._mrope_position_delta_gpu_src = src
+                        mm._mrope_position_delta_gpu_dev = dev
+                    delta_tensors.append(cached)
+            deltas = delta_tensors[0] if batch_size == 1 else torch.cat(delta_tensors, dim=0)
             positions_1d = (deltas - 1) + seq_lens_int64
             self.mrope_positions = positions_1d.unsqueeze(0).repeat(3, 1)
             return

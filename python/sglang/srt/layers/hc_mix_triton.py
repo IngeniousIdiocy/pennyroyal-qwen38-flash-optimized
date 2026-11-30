@@ -250,11 +250,23 @@ def fused_hc_mix(
     hc: int,
     hs: int,
 ) -> torch.Tensor:
+    from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
+        hc_mix_sm120,
+        hc_mix_sm120_supported,
+    )
+
+    if hc_mix_sm120_supported(hyper_input_normed, w_down, w_up, hc, hs):
+        return hc_mix_sm120(hyper_input_normed, w_down, w_up, hc, hs)
+
     rows, k = hyper_input_normed.shape
     lowrank = w_down.shape[0]
     rows_pad = 16
     device = hyper_input_normed.device
-    num_ctas = torch.cuda.get_device_properties(device).multi_processor_count
+    props = torch.cuda.get_device_properties(device)
+    sm120 = (props.major, props.minor) == (12, 0)
+    # On 188-SM RTX PRO 6000 (sm120), 160 CTAs with BLOCK_J=16, BLOCK_K=128 beats 80 CTAs
+    use_sm120_160 = sm120 and props.multi_processor_count >= 160 and hs == 2560
+    num_ctas = 160 if use_sm120_160 else (min(80, props.multi_processor_count) if sm120 else props.multi_processor_count)
     t_raw = torch.empty((rows_pad, lowrank), dtype=torch.float32, device=device)
     out = torch.empty((rows, hs), dtype=hyper_input_normed.dtype, device=device)
     if rows == 0:
@@ -282,10 +294,10 @@ def fused_hc_mix(
         ROWS=rows_pad,
         HC=hc,
         BLOCK_N=32,
-        BLOCK_K=256,
-        BLOCK_J=32,
+        BLOCK_K=128 if use_sm120_160 else 256,
+        BLOCK_J=16 if use_sm120_160 else 32,
         BLOCK_R=64,
         FP8_WEIGHT=scales is not None,
-        num_warps=8,
+        num_warps=4 if sm120 else 8,
     )
     return out

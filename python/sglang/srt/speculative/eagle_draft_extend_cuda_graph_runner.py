@@ -606,8 +606,13 @@ class EAGLEDraftExtendCudaGraphRunner(DecodeCudaGraphRunner):
         with device_timer_ctx(self.model_runner.device_timer, "eagle_draft_extend"):
             out = self._replay_graph(shape_key, forward_batch)
 
+        out_rows = (
+            raw_bs
+            if (self.captured_req_width > 1 and out.next_token_logits.shape[0] == bs)
+            else num_tokens
+        )
         out = LogitsProcessorOutput(
-            next_token_logits=out.next_token_logits[:num_tokens],
-            hidden_states=out.hidden_states[:num_tokens],
+            next_token_logits=out.next_token_logits[:out_rows],
+            hidden_states=out.hidden_states[:out_rows],
         )
         return out

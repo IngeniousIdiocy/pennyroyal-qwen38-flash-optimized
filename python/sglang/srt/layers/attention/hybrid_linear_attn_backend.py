@@ -580,17 +580,27 @@ class MambaAttnBackendBase(AttentionBackend):
                 num_padding = torch.count_nonzero(
                     seq_lens_cpu == self.get_cuda_graph_seq_len_fill_value()
                 )
+        track_buf = None
         if self._fused_state_indices_ok and self.replayssm_write_pos_list is None:
-            # Single-launch fast path: mapping gather + padding sentinel + store
-            # into the static buffer, plus zeroing padded req_pool_indices rows —
-            # bit-identical to the reference chain below.
+            track_src = None
+            if mamba_track_indices is not None:
+                assert (
+                    len(mamba_track_indices) >= bs
+                ), f"{len(mamba_track_indices)=} < {bs=}"
+                track_buf = self.mamba_track_indices_buf[:bs]
+                if mamba_track_indices.is_contiguous():
+                    track_src = mamba_track_indices
             mamba_indices = fused_replay_state_indices(
                 req_pool_indices=req_pool_indices,
                 mamba_index_mapping=self.req_to_token_pool.req_index_to_mamba_index_mapping,
                 out_state_indices=self.state_indices_list[bs - 1],
                 valid_bs=bs - int(num_padding),
                 total_bs=bs,
+                track_src=track_src,
+                track_dst=track_buf if track_src is not None else None,
             )
+            if track_buf is not None and track_src is None:
+                track_buf.copy_(self._translate_mamba_indices(mamba_track_indices[:bs]))
         else:
             # Make sure forward metadata is correctly handled for padding reqs
             req_pool_indices[bs - num_padding :] = 0
@@ -600,17 +610,12 @@ class MambaAttnBackendBase(AttentionBackend):
             mamba_indices = self._translate_mamba_indices(mamba_indices)
             mamba_indices[bs - num_padding :] = -1
             self.state_indices_list[bs - 1][: len(mamba_indices)].copy_(mamba_indices)
-        # Refresh the static track-dest buffer in-place (translated); the captured
-        # track-save reads it, leaving the handed-in InputBuffer slot read-only.
-        # Hand out only the refreshed [:bs] prefix — Mamba2's track-save slices
-        # [-num_decodes:], which on the full max_bs buffer binds the stale tail.
-        track_buf = None
-        if mamba_track_indices is not None:
-            assert (
-                len(mamba_track_indices) >= bs
-            ), f"{len(mamba_track_indices)=} < {bs=}"
-            track_buf = self.mamba_track_indices_buf[:bs]
-            track_buf.copy_(self._translate_mamba_indices(mamba_track_indices[:bs]))
+            if mamba_track_indices is not None:
+                assert (
+                    len(mamba_track_indices) >= bs
+                ), f"{len(mamba_track_indices)=} < {bs=}"
+                track_buf = self.mamba_track_indices_buf[:bs]
+                track_buf.copy_(self._translate_mamba_indices(mamba_track_indices[:bs]))
         # Refresh the static write cursor in-place (mirrors the eager
         # snapshot-then-advance). Skip the advance during capture: dummy slots
         # would corrupt real ring positions.

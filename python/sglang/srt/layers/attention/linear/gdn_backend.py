@@ -492,6 +492,80 @@ class GDNAttnBackend(MambaAttnBackendBase):
         replayssm_g = layer_cache.replayssm_g
 
         assert isinstance(mixed_qkv, torch.Tensor)
+        # S4+S2 SM120 fused conv1d + GDN BF16-state decode (+ optional fused gated RMSNorm) for M=1
+        if (
+            mixed_qkv.shape == (1, 10240)
+            and mixed_qkv.dtype == torch.bfloat16
+            and mixed_qkv.is_contiguous()
+            and layer.num_q_heads == 16
+            and layer.num_k_heads == 16
+            and layer.num_v_heads == 48
+            and layer.head_k_dim == 128
+            and layer.head_v_dim == 128
+            and layer.bias is None
+            and layer.activation in ("silu", "swish")
+            and conv_states.dtype == torch.bfloat16
+            and ssm_states.dtype == torch.bfloat16
+            and ssm_states.stride(-1) == 1
+            and layer.conv_weights.shape == (10240, 4)
+            and layer.conv_weights.dtype == torch.bfloat16
+            and replayssm_write_pos is None
+            and replayssm_force_flush is None
+        ):
+            from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import (
+                _FUSE_NORM,
+                fused_conv1d_gdn_decode_sm120,
+                fused_conv_gdn_enabled,
+            )
+            if fused_conv_gdn_enabled():
+                fused_norm_z = kwargs.get("fused_norm_z", None)
+                fused_norm_w = kwargs.get("fused_norm_w", None)
+                fused_norm_eps = kwargs.get("fused_norm_eps", 1e-6)
+                fused_norm_is_sigmoid = kwargs.get("fused_norm_is_sigmoid", False)
+                fused_norm_done = kwargs.get("fused_norm_done", None)
+                do_fn = (
+                    _FUSE_NORM
+                    and fused_norm_z is not None
+                    and fused_norm_w is not None
+                    and fused_norm_done is not None
+                )
+                a_arg = a.contiguous() if not a.is_contiguous() else a
+                b_arg = b.contiguous() if not b.is_contiguous() else b
+                a_log_f = getattr(layer, "_cached_A_log_fp32", None)
+                if a_log_f is None:
+                    a_log_f = layer.A_log.detach().float().contiguous()
+                    layer._cached_A_log_fp32 = a_log_f
+                dt_arg = getattr(layer, "_cached_dt_bias", None)
+                if dt_arg is None:
+                    dt_arg = layer.dt_bias.detach().contiguous()
+                    layer._cached_dt_bias = dt_arg
+                z_arg = fused_norm_z if do_fn else mixed_qkv.new_empty((1, 48, 128))
+                nw_arg = fused_norm_w if do_fn else a_log_f
+                core_attn_out = fused_conv1d_gdn_decode_sm120(
+                    mixed_qkv=mixed_qkv,
+                    conv_state=conv_states,
+                    conv_w=layer.conv_weights,
+                    a=a_arg,
+                    b=b_arg,
+                    A_log=a_log_f,
+                    dt_bias=dt_arg,
+                    ssm_state=ssm_states,
+                    cache_indices=cache_indices,
+                    z=z_arg,
+                    norm_w=nw_arg,
+                    eps=fused_norm_eps,
+                    scale=layer.head_k_dim**-0.5,
+                    pad_slot_id=-1,
+                    fuse_gated_norm=do_fn,
+                    is_sigmoid=fused_norm_is_sigmoid,
+                )
+                if do_fn:
+                    fused_norm_done[0] = True
+                self._track_mamba_state_decode(
+                    forward_batch, conv_states, ssm_states, cache_indices, layer.layer_id
+                )
+                return core_attn_out.view(1, 1, 48, 128)
+
         mixed_qkv = causal_conv1d_update(
             mixed_qkv,
             conv_states,
@@ -555,6 +629,80 @@ class GDNAttnBackend(MambaAttnBackendBase):
         )
 
         return core_attn_out
+
+    def get_or_alloc_fi_recovery_ba_stash(
+        self,
+        layer,
+        forward_batch: ForwardBatch,
+        seq_len: int,
+        num_v_heads: int,
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> Optional[tuple[torch.Tensor, torch.Tensor]]:
+        """Pre-allocate persistent FI-recovery b/a stash views for direct in_proj write."""
+        import os
+
+        if (
+            not self._recover_ssm
+            or not forward_batch.forward_mode.is_target_verify()
+            or forward_batch.spec_info is None
+            or os.environ.get("SGLANG_SM120_GDN_DIRECT_BA_STASH", "1").lower()
+            in ("0", "false", "off")
+        ):
+            return None
+        from sglang.srt.layers.attention.linear.kernels.gdn_flashinfer import (
+            fi_recovery_kernel,
+        )
+
+        if fi_recovery_kernel(self) is None:
+            return None
+        draft_token_num = forward_batch.spec_info.draft_token_num
+        if draft_token_num <= 0 or (seq_len % draft_token_num) != 0:
+            return None
+        batch_size = seq_len // draft_token_num
+        pool_size = self.req_to_token_pool.size
+        if batch_size < 1 or batch_size > pool_size:
+            return None
+
+        stash_entry = self._no_cache_stash.get(layer.layer_id)
+        needs_realloc = (
+            stash_entry is None
+            or "conv_dims" not in stash_entry
+            or stash_entry["a"].shape != (pool_size, draft_token_num, num_v_heads)
+            or stash_entry["a"].dtype != dtype
+        )
+        if needs_realloc:
+            with torch.inference_mode(False):
+                stash_entry = {
+                    "a": torch.empty(
+                        (pool_size, draft_token_num, num_v_heads),
+                        dtype=dtype,
+                        device=device,
+                    ),
+                    "b": torch.empty(
+                        (pool_size, draft_token_num, num_v_heads),
+                        dtype=dtype,
+                        device=device,
+                    ),
+                    "A_log": layer.A_log,
+                    "dt_bias": layer.dt_bias,
+                    "A_log_f32": layer.A_log,
+                    "conv_dims": (
+                        layer.q_dim,
+                        layer.k_dim,
+                        layer.v_dim,
+                        layer.num_k_heads,
+                        layer.head_k_dim,
+                        layer.num_v_heads,
+                        layer.head_v_dim,
+                    ),
+                }
+            self._no_cache_stash[layer.layer_id] = stash_entry
+        b_view = stash_entry["b"][:batch_size].view(seq_len, num_v_heads)
+        a_view = stash_entry["a"][:batch_size].view(seq_len, num_v_heads)
+        if not (b_view.is_contiguous() and a_view.is_contiguous()):
+            return None
+        return b_view, a_view
 
     def forward_extend(
         self,
@@ -638,9 +786,19 @@ class GDNAttnBackend(MambaAttnBackendBase):
             )
 
             _use_fi_recovery = fi_recovery_kernel(self) is not None
-            mixed_qkv_reshaped = mixed_qkv.view(
-                batch_size, draft_token_num, -1
-            ).transpose(1, 2)
+            if mixed_qkv.is_contiguous() or batch_size == 1:
+                mixed_qkv_reshaped = mixed_qkv.view(
+                    batch_size, draft_token_num, -1
+                ).transpose(1, 2)
+            else:
+                mixed_qkv_reshaped = mixed_qkv.as_strided(
+                    (batch_size, draft_token_num, mixed_qkv.shape[1]),
+                    (
+                        draft_token_num * mixed_qkv.stride(0),
+                        mixed_qkv.stride(0),
+                        mixed_qkv.stride(1),
+                    ),
+                ).transpose(1, 2)
             # FI recovery: write the post-conv output straight into a
             # persistent token-major buffer [pool_size, draft, conv_dim] so
             # recovery reads k/v as strided views (no k/v stash copy). The out=
@@ -798,12 +956,30 @@ class GDNAttnBackend(MambaAttnBackendBase):
                     # a/b arrive flat [B*T, ...]; view into [B, T, ...] before the
                     # in-place copy. k/v are NOT copied — recovery reads them from
                     # _conv_out_persist views.
-                    stash_entry["a"][:batch_size].copy_(
+                    a_3d = (
                         a.view(batch_size, draft_token_num, *a.shape[1:])
+                        if (a.is_contiguous() or batch_size == 1)
+                        else a.as_strided(
+                            (batch_size, draft_token_num, *a.shape[1:]),
+                            (draft_token_num * a.stride(0), a.stride(0), *a.stride()[1:]),
+                        )
                     )
-                    stash_entry["b"][:batch_size].copy_(
+                    b_3d = (
                         b.view(batch_size, draft_token_num, *b.shape[1:])
+                        if (b.is_contiguous() or batch_size == 1)
+                        else b.as_strided(
+                            (batch_size, draft_token_num, *b.shape[1:]),
+                            (draft_token_num * b.stride(0), b.stride(0), *b.stride()[1:]),
+                        )
                     )
+                    dst_a = stash_entry["a"][:batch_size]
+                    dst_b = stash_entry["b"][:batch_size]
+                    if a_3d.data_ptr() != dst_a.data_ptr():
+                        dst_a.copy_(a_3d)
+                    if b_3d.data_ptr() != dst_b.data_ptr():
+                        dst_b.copy_(b_3d)
+                    a = dst_a.reshape(-1, *a.shape[1:])
+                    b = dst_b.reshape(-1, *b.shape[1:])
                 else:
                     # Triton recovery: flat stash holds the post-conv k/v + a/b
                     # (the Triton recover kernel reads flat [rows, tokens, ...]
@@ -897,6 +1073,10 @@ class GDNAttnBackend(MambaAttnBackendBase):
                     "recurrent target_verify fallback requires intermediate_ssm, "
                     "which is not allocated under --enable-linear-replayssm-spec"
                 )
+                if not a.is_contiguous():
+                    a = a.contiguous()
+                if not b.is_contiguous():
+                    b = b.contiguous()
                 core_attn_out = self.kernel_dispatcher.target_verify(
                     A_log=layer.A_log,
                     dt_bias=layer.dt_bias,

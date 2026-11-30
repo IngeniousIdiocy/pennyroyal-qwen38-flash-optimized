@@ -2548,10 +2548,37 @@ class MHATokenToKVPool(KVCache):
             )
             return
 
+        if (
+            cache_k.dtype == torch.bfloat16
+            and self.dtype == torch.float8_e4m3fn
+            and dcp_kv_mask is None
+            and not self.use_hnd
+        ):
+            from sglang.kernels.ops.elementwise.kvcache_fp8_store import (
+                kvcache_fp8_store_supported,
+                store_kvcache_fp8_sm120,
+            )
+
+            k_buf = self.k_buffer[layer_id - self.start_layer]
+            v_buf = self.v_buffer[layer_id - self.start_layer]
+            if kvcache_fp8_store_supported(
+                cache_k, cache_v, k_buf, v_buf, loc, k_scale=k_scale, v_scale=v_scale
+            ):
+                store_kvcache_fp8_sm120(
+                    cache_k,
+                    cache_v,
+                    k_buf,
+                    v_buf,
+                    loc,
+                    k_scale=k_scale,
+                    v_scale=v_scale,
+                )
+                return
+
         if cache_k.dtype != self.dtype:
-            if k_scale is not None:
+            if k_scale is not None and k_scale != 1.0:
                 cache_k.div_(k_scale)
-            if v_scale is not None:
+            if v_scale is not None and v_scale != 1.0:
                 cache_v.div_(v_scale)
             cache_k = cache_k.to(self.dtype)
             cache_v = cache_v.to(self.dtype)
@@ -4101,8 +4128,8 @@ class HybridLinearKVPool(KVCache):
         loc: torch.Tensor,
         cache_k: torch.Tensor,
         cache_v: torch.Tensor,
-        k_scale: float = 1.0,
-        v_scale: float = 1.0,
+        k_scale: Optional[float] = None,
+        v_scale: Optional[float] = None,
         dcp_kv_mask: Optional[torch.Tensor] = None,
     ):
         # Write-location info lives in the metadata (`KVWriteLoc`). `full_loc` is the

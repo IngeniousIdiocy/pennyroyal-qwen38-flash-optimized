@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING, Any, Optional, Sequence
 import msgspec
 import torch
 
-from sglang.kernels.ops.speculative.gather_spec_extras import gather_spec_extras
+from sglang.kernels.ops.speculative.gather_spec_extras import (
+    gather_spec_extras,
+    scatter_spec_extras,
+)
 from sglang.srt.environ import envs
 from sglang.srt.runtime_context import (
     get_exec,
@@ -548,19 +551,32 @@ class FutureMap:
         if not self._forward_buf_initialized:
             self._lazy_init_forward_buf(payload)
         self._maybe_init_dsa_topk_indices_buf(payload)
-        self.output_tokens_buf[indices] = payload.bonus_tokens.to(
-            self.output_tokens_buf.dtype
-        )
+        if _is_cuda and indices.is_cuda and (self.need_topk or self.need_hidden_states):
+            scatter_spec_extras(
+                indices,
+                self.output_tokens_buf,
+                payload.bonus_tokens,
+                self.topk_p_buf if self.need_topk else None,
+                payload.topk_p if self.need_topk else None,
+                self.topk_index_buf if self.need_topk else None,
+                payload.topk_index if self.need_topk else None,
+                self.hidden_states_buf if self.need_hidden_states else None,
+                payload.hidden_states if self.need_hidden_states else None,
+            )
+        else:
+            self.output_tokens_buf[indices] = payload.bonus_tokens.to(
+                self.output_tokens_buf.dtype
+            )
 
-        if self.need_topk:
-            self.topk_p_buf[indices] = payload.topk_p.to(self.topk_p_buf.dtype)
-            self.topk_index_buf[indices] = payload.topk_index.to(
-                self.topk_index_buf.dtype
-            )
-        if self.need_hidden_states:
-            self.hidden_states_buf[indices] = payload.hidden_states.to(
-                self.hidden_states_buf.dtype
-            )
+            if self.need_topk:
+                self.topk_p_buf[indices] = payload.topk_p.to(self.topk_p_buf.dtype)
+                self.topk_index_buf[indices] = payload.topk_index.to(
+                    self.topk_index_buf.dtype
+                )
+            if self.need_hidden_states:
+                self.hidden_states_buf[indices] = payload.hidden_states.to(
+                    self.hidden_states_buf.dtype
+                )
         if self.draft_probs_buf is not None and payload.draft_probs is not None:
             self.draft_probs_buf[indices] = payload.draft_probs
         if (

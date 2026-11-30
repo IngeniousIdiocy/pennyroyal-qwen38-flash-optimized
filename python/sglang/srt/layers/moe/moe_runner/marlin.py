@@ -149,9 +149,23 @@ def fused_experts_none_to_marlin(
             f"Unsupported Marlin MoE activation: {runner_config.activation}"
         )
 
-    # Use a per-call workspace so captured graphs cannot alias Marlin's
-    # inter-block reduction locks and deadlock during capture.
-    workspace = marlin_make_workspace(hidden_states.device, max_blocks_per_sm=4)
+    # Skip allocating + zero-filling Marlin workspace (48x FillFunctor<int>/step)
+    # when our sm_120 W4A16 MoE GEMV fast path will handle M <= 4 without workspace.
+    from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
+
+    if (
+        _mw.moe_w4a16_gemv_enabled()
+        and 1 <= hidden_states.shape[0] <= 8
+        and hidden_states.shape[1] == 2560
+        and quant_info.weight_bits == 4
+        and quant_info.w13_global_scale is not None
+        and quant_info.w2_global_scale is not None
+    ):
+        workspace = None
+    else:
+        # Use a per-call workspace so captured graphs cannot alias Marlin's
+        # inter-block reduction locks and deadlock during capture.
+        workspace = marlin_make_workspace(hidden_states.device, max_blocks_per_sm=4)
 
     marlin_hidden_states = hidden_states
     # Avoid aliasing the MoE input buffer until Marlin output semantics are

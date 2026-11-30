@@ -300,7 +300,7 @@ def prepare_for_draft(
         if draft_model_runner.spec_algorithm.is_standalone()
         else CaptureHiddenMode.LAST
     )
-    draft_input.positions = batch.seq_lens.repeat_interleave(topk, dim=0)
+    draft_input.positions = batch.seq_lens if topk == 1 else batch.seq_lens.repeat_interleave(topk, dim=0)
     forward_batch = ForwardBatch.init_new(
         batch,
         draft_model_runner,
@@ -501,6 +501,8 @@ def run_eagle_verify(
             target_worker,
         )
 
+    if plan_stream is None and can_run_cuda_graph:
+        verify_forward_batch._graph_inputs_already_loaded = True
     # Cover post-prepare rebinds: draft_token, plan_stream-allocated out_cache_loc.
     record_stream_each((batch.input_ids, batch.out_cache_loc), fwd_stream)
 

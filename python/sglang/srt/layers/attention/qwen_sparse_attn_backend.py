@@ -6,6 +6,8 @@ linear-attention layers continue to use GDN.
 
 from __future__ import annotations
 
+import os
+
 import logging
 import math
 from copy import copy
@@ -457,15 +459,6 @@ class QwenSparseAttnBackend(AttentionBackend):
                 "Qwen QSA target verification supports only " "speculative_eagle_topk=1"
             )
         draft_tokens = int(getattr(spec_info, "draft_token_num", 0) or 0)
-        # One span model for both sides of the ring: the pool sized its group
-        # count off the resolved LAUNCH-MAXIMUM draft-token window (with
-        # headroom for the retained prefix a partial group may still read), so
-        # a verify window is legal exactly when the groups it needs are among
-        # the groups the allocation holds. At ratio 4: W2-W4 -> 2 groups,
-        # W8 -> 3, W16 -> 5 (#46125 -- there is no small-width exemption).
-        # Asking for a window wider than the launch capacity -- an active width
-        # the ring was never sized for, an unresolved pool, or a pool built
-        # before the ring existed -- is the only thing that raises here.
         required = pending_ring_groups_required(
             draft_tokens=draft_tokens, compress_ratio=self.compress_ratio
         )
@@ -477,7 +470,7 @@ class QwenSparseAttnBackend(AttentionBackend):
                 f"groups at compress ratio {self.compress_ratio}, the QSA pool "
                 f"holds {groups}; raise the launch maximum draft-token count "
                 "(speculative_num_draft_tokens / the adaptive candidate table) "
-                "so the ring is sized for every width the run can select"
+                "so the ring is sized for every width the run can select" 
             )
 
     @staticmethod
@@ -648,11 +641,7 @@ class QwenSparseAttnBackend(AttentionBackend):
             row_prefix_lengths = torch.cat(
                 [row_prefix_lengths, torch.zeros(padding, dtype=torch.int32)]
             )
-            dummy_req = (
-                req_pool_indices[0]
-                if req_pool_indices.numel()
-                else torch.zeros((), dtype=torch.int32, device=req_pool_indices.device)
-            )
+            dummy_req = torch.zeros((), dtype=torch.int32, device=req_pool_indices.device)
             row_req_pool_indices = torch.cat(
                 [
                     row_req_pool_indices,
@@ -1179,6 +1168,15 @@ class QwenSparseAttnBackend(AttentionBackend):
             )
         else:
             num_padding = getattr(forward_batch, "num_padding", None)
+            num_padding = num_padding if num_padding is not None else 0
+            key = (forward_batch.forward_mode, forward_batch.batch_size)
+            if (
+                num_padding == 0
+                and key in getattr(self, "_in_graph_metadata_keys", ())
+                and key in self._cuda_graph_metadata
+            ):
+                self.forward_metadata = self._cuda_graph_metadata[key]
+                return
             self._replay_cuda_graph_metadata(
                 bs=forward_batch.batch_size,
                 req_pool_indices=forward_batch.req_pool_indices,
@@ -1186,8 +1184,60 @@ class QwenSparseAttnBackend(AttentionBackend):
                 forward_mode=forward_batch.forward_mode,
                 spec_info=forward_batch.spec_info,
                 seq_lens_cpu=forward_batch.seq_lens_cpu,
-                num_padding=num_padding if num_padding is not None else 0,
+                num_padding=num_padding,
             )
+
+    def init_forward_metadata_in_graph(self, forward_batch) -> None:
+        if os.environ.get("SGLANG_SM120_QSA_IN_GRAPH_META", "1") == "0":
+            return
+        bs = int(forward_batch.batch_size)
+        if bs != 1:
+            return
+        key = (forward_batch.forward_mode, bs)
+        metadata = self._cuda_graph_metadata.get(key)
+        if metadata is None or not self._can_replay_with_gpu_kernels(
+            metadata, forward_batch.seq_lens
+        ):
+            return
+        # For draft_extend_v2, require device extend_seq_lens tensor (no host staging in-graph).
+        spec_info = forward_batch.spec_info
+        extend_lens = None
+        if self._is_speculative_paged_mode(forward_batch.forward_mode) and not forward_batch.forward_mode.is_target_verify():
+            extend_lens = getattr(forward_batch, "extend_seq_lens", None)
+            if extend_lens is None or not extend_lens.is_cuda or extend_lens.numel() < bs:
+                return
+            extend_lens = extend_lens[:bs]
+        from sglang.srt.layers.attention.qsa.graph_metadata import launch_graph_metadata
+        indexer = metadata.indexer_metadata
+        pool = indexer.token_to_kv_pool
+        speculative = self._is_speculative_paged_mode(forward_batch.forward_mode)
+        num_rows = metadata.sequence_lengths.numel() if speculative else bs
+        if speculative:
+            if forward_batch.forward_mode.is_target_verify():
+                mode = 1
+                extend_len = int(spec_info.draft_token_num)
+            else:
+                mode = 2
+                extend_len = 0
+        else:
+            mode = 0
+            extend_len = 0
+        launch_graph_metadata(
+            mode=mode,
+            bs=bs,
+            num_rows=num_rows,
+            seq_lens=forward_batch.seq_lens,
+            req_pool_indices=forward_batch.req_pool_indices,
+            extend_lens=extend_lens,
+            extend_len=extend_len,
+            num_padding=0,
+            metadata=metadata,
+            req_to_token=self.req_to_token,
+            pool=pool,
+        )
+        if not hasattr(self, "_in_graph_metadata_keys"):
+            self._in_graph_metadata_keys = set()
+        self._in_graph_metadata_keys.add(key)
 
     def init_cuda_graph_state(self, max_bs: int, max_num_tokens: int) -> None:
         if self.device is None:
@@ -1195,6 +1245,7 @@ class QwenSparseAttnBackend(AttentionBackend):
                 "QSA backend requires a ModelRunner to initialize CUDA graph state"
             )
         self._cuda_graph_max_tokens = max_num_tokens
+        self._in_graph_metadata_keys = set()
         max_blocks = math.ceil(self.max_context_len / self.compress_ratio)
         max_pages = max(
             1,
@@ -1348,12 +1399,17 @@ class QwenSparseAttnBackend(AttentionBackend):
                 row_req_pool_indices.to(torch.int32)
             )
         else:
-            self._graph_seq_lens[:bs].copy_(seq_lens[:bs].to(torch.int32))
-            self._graph_row_req_pool_indices[:bs].copy_(
-                req_pool_indices[:bs].to(torch.int32)
-            )
-            self._graph_prefix_lengths[:bs].copy_(
-                (seq_lens[:bs] - 1).clamp_min(0).to(torch.int32)
+            torch._foreach_copy_(
+                [
+                    self._graph_seq_lens[:bs],
+                    self._graph_row_req_pool_indices[:bs],
+                    self._graph_prefix_lengths[:bs],
+                ],
+                [
+                    seq_lens[:bs].to(torch.int32),
+                    req_pool_indices[:bs].to(torch.int32),
+                    (seq_lens[:bs] - 1).clamp_min(0).to(torch.int32),
+                ],
             )
         indexer_metadata = QSAIndexerMetadata(
             sequence_lengths=self._graph_seq_lens[:metadata_rows],
@@ -2002,9 +2058,6 @@ class QwenSparseAttnBackend(AttentionBackend):
                 raise RuntimeError("QSA CUDA graph metadata is incomplete")
         else:
             valid_counts = torch.empty(batch, dtype=torch.int32, device=device)
-        qwen_sparse_valid_counts_triton(
-            sequence_lens, topk_indices, valid_counts, batch, topk
-        )
         cu_strided, block_tables = self._get_trtllm_sparse_tables(
             batch, pages_per_row, page, device
         )
@@ -2016,23 +2069,59 @@ class QwenSparseAttnBackend(AttentionBackend):
             k_buffer.dtype,
             k_buffer.device,
         )
-        qwen_sparse_kv_extraction_compact_triton(
+        row_req_indices = (
+            metadata.row_req_pool_indices
+            if metadata.row_req_pool_indices is not None
+            else forward_batch.req_pool_indices
+        )
+        from sglang.kernels.ops.attention.qsa_compact_kv_sm120 import (
+            qsa_compact_kv_sm120_supported,
+            qsa_valid_counts_compact_kv_sm120,
+        )
+
+        if qsa_compact_kv_sm120_supported(
             k_buffer,
             v_buffer,
             self.req_to_token_pool.req_to_token,
-            (
-                metadata.row_req_pool_indices
-                if metadata.row_req_pool_indices is not None
-                else forward_batch.req_pool_indices
-            ),
+            row_req_indices,
             topk_indices,
             sequence_lens,
             cu_strided,
+            valid_counts,
             packed_k,
             packed_v,
-            batch,
-            topk,
-        )
+        ):
+            qsa_valid_counts_compact_kv_sm120(
+                k_buffer,
+                v_buffer,
+                self.req_to_token_pool.req_to_token,
+                row_req_indices,
+                topk_indices,
+                sequence_lens,
+                cu_strided,
+                valid_counts,
+                packed_k,
+                packed_v,
+                batch,
+                topk,
+            )
+        else:
+            qwen_sparse_valid_counts_triton(
+                sequence_lens, topk_indices, valid_counts, batch, topk
+            )
+            qwen_sparse_kv_extraction_compact_triton(
+                k_buffer,
+                v_buffer,
+                self.req_to_token_pool.req_to_token,
+                row_req_indices,
+                topk_indices,
+                sequence_lens,
+                cu_strided,
+                packed_k,
+                packed_v,
+                batch,
+                topk,
+            )
         num_kv_heads = k_buffer.shape[1]
         head_dim = k_buffer.shape[2]
         kc = (
@@ -2094,6 +2183,63 @@ class QwenSparseAttnBackend(AttentionBackend):
             return output.reshape(q.shape[0], -1)
 
         metadata = self._resolve_metadata(forward_batch)
+        from sglang.kernels.ops.attention import qsa_sparse_gqa_decode_sm120 as _qgqa
+
+        deferred = _qgqa._DEFER_EXPAND_BOX[0]
+        _qgqa._DEFER_EXPAND_BOX[0] = None
+        if (
+            _qgqa.qsa_sparse_gqa_decode_sm120_enabled()
+            and q.dtype == torch.bfloat16
+            and q.is_contiguous()
+            and q.ndim == 3
+            and 1 <= q.shape[0] <= 8
+            and q.shape[1] == 24
+            and q.shape[2] == 256
+            and k_buffer.dtype == torch.float8_e4m3fn
+            and v_buffer.dtype == torch.float8_e4m3fn
+            and k_buffer.shape[1] == 2
+            and k_buffer.shape[2] == 256
+        ):
+            row_req_indices = (
+                metadata.row_req_pool_indices
+                if metadata.row_req_pool_indices is not None
+                else forward_batch.req_pool_indices
+            )
+            if deferred is not None and topk_indices is deferred[0]:
+                blk_idx, qpos, clens = deferred
+                if blk_idx.is_cuda:
+                    cur = torch.cuda.current_stream()
+                    qpos.record_stream(cur)
+                    clens.record_stream(cur)
+                output = _qgqa.qsa_sparse_gqa_decode_sm120(
+                    q,
+                    k_buffer,
+                    v_buffer,
+                    self.req_to_token_pool.req_to_token,
+                    row_req_indices,
+                    blk_idx,
+                    metadata.sequence_lengths,
+                    layer.scaling,
+                    query_positions=qpos,
+                    comp_lens=clens,
+                    use_block_indices=True,
+                )
+                return output.reshape(q.shape[0], -1)
+            else:
+                topk_indices = topk_indices.to(torch.int32).contiguous()
+                output = _qgqa.qsa_sparse_gqa_decode_sm120(
+                    q,
+                    k_buffer,
+                    v_buffer,
+                    self.req_to_token_pool.req_to_token,
+                    row_req_indices,
+                    topk_indices,
+                    metadata.sequence_lengths,
+                    layer.scaling,
+                    use_block_indices=False,
+                )
+                return output.reshape(q.shape[0], -1)
+
         topk_indices = topk_indices.to(torch.int32).contiguous()
         trtllm_decode = _resolve_trtllm_sparse_decode()
         if trtllm_decode is not None:
@@ -2300,6 +2446,16 @@ class QwenSparseMultiStepDraftBackend:
 
         num_padding = getattr(forward_batch, "num_padding", None)
         num_padding = num_padding if num_padding is not None else 0
+        bs = int(getattr(forward_batch, "batch_size", forward_batch.seq_lens.numel()))
+        if (
+            num_padding == 0
+            and bs == 1
+            and getattr(self, "_in_graph_bs1_recorded", False)
+        ):
+            key = (ForwardMode.DECODE, 1)
+            for backend in self.attn_backends:
+                backend.forward_metadata = backend._cuda_graph_metadata[key]
+            return
         for step, backend in enumerate(self.attn_backends):
             step_batch = self._make_step_forward_batch(
                 forward_batch, step, num_padding=num_padding
@@ -2315,7 +2471,35 @@ class QwenSparseMultiStepDraftBackend:
             )
 
     def init_forward_metadata_in_graph(self, forward_batch) -> None:
-        pass
+        if os.environ.get("SGLANG_SM120_QSA_IN_GRAPH_META", "1") == "0":
+            return
+        bs = int(getattr(forward_batch, "batch_size", forward_batch.seq_lens.numel()))
+        if bs != 1:
+            return
+        from sglang.srt.layers.attention.qsa.graph_metadata import launch_graph_metadata
+        key = (ForwardMode.DECODE, 1)
+        for step, backend in enumerate(self.attn_backends):
+            metadata = backend._cuda_graph_metadata.get(key)
+            if metadata is None or not backend._can_replay_with_gpu_kernels(
+                metadata, forward_batch.seq_lens
+            ):
+                return
+            indexer = metadata.indexer_metadata
+            launch_graph_metadata(
+                mode=0,
+                bs=1,
+                num_rows=1,
+                seq_lens=forward_batch.seq_lens,
+                req_pool_indices=forward_batch.req_pool_indices,
+                extend_lens=None,
+                extend_len=0,
+                num_padding=0,
+                metadata=metadata,
+                req_to_token=backend.req_to_token,
+                pool=indexer.token_to_kv_pool,
+                seq_len_add=step + 1,
+            )
+        self._in_graph_bs1_recorded = True
 
 
 __all__ = [

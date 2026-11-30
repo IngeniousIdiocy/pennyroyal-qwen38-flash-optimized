@@ -716,6 +716,39 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             else contextlib.nullcontext()
         )
 
+        # Stage-A two-piece NVMe PLE prefetch: start fetching C1 verify tokens [0, 1]
+        # before launching the draft CUDA graph so their NVMe I/O hides behind drafting.
+        if (
+            can_run_decode_cuda_graph
+            and not forward_batch.forward_mode.is_idle()
+            and self.topk == 1
+            and self.speculative_num_draft_tokens >= 3
+            and draft_input.bonus_tokens is not None
+            and draft_input.bonus_tokens.numel() == 1
+            and draft_input.topk_index is not None
+            and draft_input.topk_index.shape[0] == 1
+        ):
+            ple_hooks = getattr(self, "_ssd_ple_prefix_hooks", None)
+            if ple_hooks is None:
+                ple_hooks = tuple(
+                    hook
+                    for module in self.target_worker.model_runner.model.modules()
+                    if callable(
+                        hook := getattr(module, "prefetch_ssd_stream_draft_prefix", None)
+                    )
+                )
+                self._ssd_ple_prefix_hooks = ple_hooks
+            for ple_hook in ple_hooks:
+                ple_hook(
+                    draft_input.bonus_tokens,
+                    draft_input.topk_index[:, 0],
+                    self.hot_token_id,
+                    batch.req_pool_indices,
+                    self.speculative_num_draft_tokens,
+                    self.speculative_num_draft_tokens,
+                    req_to_token_pool=self.req_to_token_pool,
+                )
+
         with canary_outside_ctx:
             # Run draft
             if can_run_decode_cuda_graph:
@@ -793,7 +826,6 @@ class EagleDraftWorker(EagleDraftWorkerBase):
         if (
             topk1_chain_fits
             and _is_cuda
-            and self.hot_token_id is None
             and not get_spec().speculative_use_rejection_sampling
         ):
             draft_tokens_topk1 = torch.empty(
@@ -857,6 +889,7 @@ class EagleDraftWorker(EagleDraftWorkerBase):
                 maybe_detect_inf(
                     logits_output.next_token_logits, f"draft_forward step {i}"
                 )
+                mapped_in_topk1 = False
                 if get_spec().speculative_use_rejection_sampling:
                     probs, topk_p, topk_index = sample_draft_proposal(
                         logits_output.next_token_logits,
@@ -866,11 +899,13 @@ class EagleDraftWorker(EagleDraftWorkerBase):
                     forward_batch.positions.add_(1)
                 elif self.topk == 1 and not _is_hip:
                     if _is_cuda:
+                        mapped_in_topk1 = self.hot_token_id is not None
                         topk_p, topk_index = draft_topk1_postprocess(
                             logits_output.next_token_logits,
                             forward_batch.positions,
                             draft_tokens_topk1,
                             i + 1,
+                            hot_token_id=self.hot_token_id,
                         )
                     else:
                         topk_index = torch.argmax(
@@ -886,14 +921,15 @@ class EagleDraftWorker(EagleDraftWorkerBase):
                     )
                     topk_p, topk_index = fast_topk(probs, self.topk, dim=-1)
                     forward_batch.positions.add_(1)
-                maybe_detect_oob(
-                    topk_index,
-                    0,
-                    logits_output.next_token_logits.shape[-1],
-                    f"draft_forward step {i}: topk_index OOB vs vocab_size={logits_output.next_token_logits.shape[-1]}",
-                )
-                if self.hot_token_id is not None:
-                    topk_index = self.hot_token_id[topk_index]
+                if not mapped_in_topk1:
+                    maybe_detect_oob(
+                        topk_index,
+                        0,
+                        logits_output.next_token_logits.shape[-1],
+                        f"draft_forward step {i}: topk_index OOB vs vocab_size={logits_output.next_token_logits.shape[-1]}",
+                    )
+                    if self.hot_token_id is not None:
+                        topk_index = self.hot_token_id[topk_index]
                 hidden_states = logits_output.hidden_states
 
         draft_probs = (
@@ -1098,16 +1134,19 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             num_tokens_per_req=self.speculative_num_draft_tokens,
             num_tokens_for_logprob_per_req=self.speculative_num_draft_tokens,
         )
-        select_index = (
-            torch.arange(
-                0,
-                len(batch.seq_lens) * self.speculative_num_draft_tokens,
-                self.speculative_num_draft_tokens,
-                device=self.device,
+        if len(batch.seq_lens) == 1:
+            select_index = (batch_result.accept_lens - 1).to(torch.int64)
+        else:
+            select_index = (
+                torch.arange(
+                    0,
+                    len(batch.seq_lens) * self.speculative_num_draft_tokens,
+                    self.speculative_num_draft_tokens,
+                    device=self.device,
+                )
+                + batch_result.accept_lens
+                - 1
             )
-            + batch_result.accept_lens
-            - 1
-        )
 
         # Cast to int64 before entering plan stream to avoid cross-stream
         # synchronization issues with .to() inside the plan stream context.
@@ -1186,11 +1225,15 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             # Fancy indexing returns a fresh tensor (detached from the buffer).
             dsa_seed_topk_indices = dsa_extend_topk_capture[select_index]
 
-        # Reorganize the spec info for the next batch
-        draft_logits_output.next_token_logits = draft_logits_output.next_token_logits[
-            select_index
-        ]
-        if draft_logits_output.hidden_states is not None:
+        # Reorganize the spec info for the next batch (skip if already pruned in-model)
+        if draft_logits_output.next_token_logits.shape[0] != select_index.shape[0]:
+            draft_logits_output.next_token_logits = (
+                draft_logits_output.next_token_logits[select_index]
+            )
+        if (
+            draft_logits_output.hidden_states is not None
+            and draft_logits_output.hidden_states.shape[0] != select_index.shape[0]
+        ):
             draft_logits_output.hidden_states = draft_logits_output.hidden_states[
                 select_index
             ]
@@ -1207,7 +1250,15 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             ret_topk_index = torch.argmax(
                 draft_logits_output.next_token_logits, dim=-1, keepdim=True
             )
-            ret_topk_p = torch.ones_like(ret_topk_index, dtype=torch.float32)
+            ones_cache = getattr(self, "_ones_topk1_cache", None)
+            if ones_cache is None or ones_cache.shape[0] < ret_topk_index.shape[0]:
+                ones_cache = torch.ones(
+                    (max(ret_topk_index.shape[0], 16), 1),
+                    dtype=torch.float32,
+                    device=ret_topk_index.device,
+                )
+                self._ones_topk1_cache = ones_cache
+            ret_topk_p = ones_cache[: ret_topk_index.shape[0]]
             ret_draft_probs = None
         else:
             probs = renorm_draft_probs(
