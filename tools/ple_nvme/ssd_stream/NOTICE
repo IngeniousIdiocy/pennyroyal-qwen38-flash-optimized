@@ -3,3 +3,12 @@ Copyright 2026 Garner McCloud
 
 The Qwen3.8 Flash-Next adapter is derived from SGLang and the RadixArk
 Flash-Next integration. SGLang is licensed under the Apache License 2.0.
+
+Modified by Penny Royal (Pennyroyal adapter, version 0.2.0+pennyroyal2):
+opt-in/fail-loud registration, model identity guards, table checksum
+validation and launcher/artifact preparation.
+
+Further modified in pennyroyal-qwen38-flash-optimized (version
+0.2.0+pennyroyal2.sm120opt1): optional host-RAM PLE table with an automatic
+memory check, spin-poll and CUDA-graph overlap of PLE staging (backend.py,
+qwen4.py, config.py), and the new modules cuda_signal.py and qwen4_lookup.py.

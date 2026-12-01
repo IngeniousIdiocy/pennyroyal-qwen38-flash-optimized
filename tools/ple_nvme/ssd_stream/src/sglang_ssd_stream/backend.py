@@ -20,6 +20,7 @@ from sglang.srt.distributed import get_tp_group, tensor_model_parallel_all_reduc
 from sglang.srt.distributed.device_communicators.pynccl_allocator import (
     use_symmetric_memory,
 )
+from sglang.srt.environ import envs
 from sglang.srt.layers.communicator import get_attn_tp_context
 from sglang.srt.layers.dp_attention import attn_tp_all_reduce, is_allocation_symmetric
 from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod
@@ -29,7 +30,7 @@ from sglang.srt.utils import logger
 from torch import nn
 
 from ._io import PageReader
-from .config import SSDStreamConfig
+from .config import SSDStreamConfig, ram_table_enabled
 from .cuda_signal import StreamHostSignal
 
 # Staging capacity scales with element size while preserving 4 slots for overlap.
@@ -197,12 +198,10 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
         self._tp_start = int(tp_start)
         self._tp_end = int(tp_end)
         self._local_rows = int(tp_end - tp_start)
-        self._ram_table_enabled = (
-            os.environ.get("SGLANG_SSD_STREAM_RAM_TABLE", "1") != "0"
-        )
-        self._ram_hugepage = (
-            os.environ.get("SGLANG_SSD_STREAM_RAM_HUGEPAGE", "1") != "0"
-        )
+        self._ram_table_enabled = ram_table_enabled(config)
+        self._ram_hugepage = envs.SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES.get()
+        spin_poll = envs.SGLANG_SSD_STREAM_STAGING_SPIN_POLL.get()
+        self._spin_poll = self._ram_table_enabled if spin_poll is None else spin_poll
         self._ram_mmap: mmap.mmap | None = None
         self._ram_view: np.ndarray | None = None
         self._ram_loaded = False
@@ -210,9 +209,7 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
         self.register_buffer("weight_scale", embedding.weight_scale, persistent=True)
         del embedding.weight
 
-        self._graph_overlap = os.environ.get(
-            "SGLANG_SSD_STREAM_GRAPH_OVERLAP", "0"
-        ) == "1"
+        self._graph_overlap = envs.SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP.get()
         staging_budget_nbytes = _STAGING_MIB * 1024**2 * self._element_size
         staging_nbytes = max(self._row_nbytes, staging_budget_nbytes)
         self._staging_capacity_rows = staging_nbytes // self._row_nbytes
@@ -257,9 +254,7 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
                     slot.host_signal.publish(generation)
                     slot.host_signal.enqueue_wait(current_stream, generation)
             current_stream.synchronize()
-        self._telemetry_every = max(
-            0, int(os.environ.get("SGLANG_SSD_STREAM_LOG_EVERY", "0"))
-        )
+        self._telemetry_every = max(0, envs.SGLANG_SSD_STREAM_LOG_EVERY.get())
         self._telemetry_gathers = 0
         self._telemetry_rows = 0
         self._telemetry_pages = 0
@@ -495,7 +490,7 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             out_np[~valid] = 0
 
     def _stage_rows(self, slot: _StagingSlot, row_count: int) -> None:
-        if os.environ.get("SGLANG_SSD_STREAM_SPIN_POLL", "1" if self._ram_table_enabled else "0") == "1":
+        if self._spin_poll:
             ev = slot.ids_ready
             for _ in range(400):
                 if ev.query():

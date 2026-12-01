@@ -191,5 +191,6 @@ Pennyroyal adds explicit opt-in/fail-loud registration, model identity
 guards, table checksum validation, an offline exact-byte preparer, and launcher
 integration. It uses the isolated reader path rather than the upstream
 all-in-one CLI installer; QSA/MTP remain part of the Pennyroyal runtime. The
-adapted reader identifies itself as `0.2.0+pennyroyal2`; the credited upstream
+adapted reader identifies itself as `0.2.0+pennyroyal2` (`0.2.0+pennyroyal2.sm120opt1`
+in this fork, which modifies it further; see MODIFICATIONS.md); the credited upstream
 release remains SSD Stream v0.2.0.

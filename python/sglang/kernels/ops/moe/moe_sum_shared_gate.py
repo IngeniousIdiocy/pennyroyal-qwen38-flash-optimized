@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Optional
 
 import torch
@@ -11,11 +10,12 @@ from sglang.kernels.jit.utils import (
     load_jit,
     make_cpp_args,
 )
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi.module import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_MOE_SUM_SHARED_GATE", "1").lower() not in ("0", "false", "off")
+_ENABLED = envs.SGLANG_SM120_MOE_SUM_SHARED_GATE.get()
 # Thread-local / single-thread box used during dual-stream capture/replay
 _DEFER_BOX: list[Optional[torch.Tensor]] = [None]
 _DEFER_ACTIVE: bool = False

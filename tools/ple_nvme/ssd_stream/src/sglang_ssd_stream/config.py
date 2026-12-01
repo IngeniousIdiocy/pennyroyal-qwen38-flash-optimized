@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+logger = logging.getLogger(__name__)
+
 _RUNTIME_CONFIG_ENV = "SGLANG_SSD_STREAM_CONFIG"
+_RAM_TABLE_ENV = "SGLANG_SSD_STREAM_RAM_TABLE"
+# A 62 GiB WSL2 guest with the table loaded fell from 8.94 to 6.97 GiB
+# MemAvailable after the load; 8 GiB covers that, pre-load growth and an OS floor.
+_RAM_TABLE_MARGIN_BYTES = 8 * 1024**3
+_MEMINFO = Path("/proc/meminfo")
+_PROC_CGROUP = Path("/proc/self/cgroup")
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
 _MANIFEST_NAME = "ssd-stream.json"
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -236,6 +247,113 @@ def get_config() -> SSDStreamConfig:
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise RuntimeError("invalid internal SSD Stream runtime configuration") from exc
     return load_manifest(manifest_path)
+
+
+def _meminfo_available_bytes() -> int | None:
+    try:
+        for line in _MEMINFO.read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _read_cgroup_int(path: Path) -> int | None:
+    try:
+        value = path.read_text().strip()
+    except OSError:
+        return None
+    return None if value == "max" else int(value)
+
+
+def _cgroup_level_available_bytes(path: Path) -> int | None:
+    limits = [
+        limit
+        for limit in (
+            _read_cgroup_int(path / "memory.max"),
+            _read_cgroup_int(path / "memory.high"),
+        )
+        if limit is not None
+    ]
+    current = _read_cgroup_int(path / "memory.current")
+    if not limits or current is None:
+        return None
+    stat = {}
+    try:
+        for line in (path / "memory.stat").read_text().splitlines():
+            key, value = line.split()
+            stat[key] = int(value)
+    except (OSError, ValueError):
+        pass
+    # Page cache other than shmem is reclaimable, as in MemAvailable.
+    reclaimable = stat.get("file", 0) - stat.get("shmem", 0)
+    return min(limits) - (current - reclaimable)
+
+
+def _cgroup_available_bytes() -> int | None:
+    """Smallest headroom under any cgroup v2 memory limit above this process."""
+    try:
+        lines = _PROC_CGROUP.read_text().splitlines()
+    except OSError:
+        return None
+    relative = next((line[3:] for line in lines if line.startswith("0::")), None)
+    if relative is None:
+        return None
+    path = _CGROUP_ROOT / relative.lstrip("/")
+    best = None
+    while True:
+        available = _cgroup_level_available_bytes(path)
+        if available is not None:
+            best = available if best is None else min(best, available)
+        if path == _CGROUP_ROOT or _CGROUP_ROOT not in path.parents:
+            return best
+        path = path.parent
+
+
+@functools.cache
+def ram_table_enabled(config: SSDStreamConfig) -> bool:
+    """Resolve SGLANG_SSD_STREAM_RAM_TABLE once per process: 1, 0, or auto."""
+    value = os.environ.get(_RAM_TABLE_ENV, "auto")
+    if value in ("0", "1"):
+        enabled = value == "1"
+        logger.info(
+            "SSD Stream RAM table: %s (%s=%s)",
+            "on" if enabled else "off, streaming PLE from NVMe",
+            _RAM_TABLE_ENV,
+            value,
+        )
+        return enabled
+    if value not in ("", "auto"):
+        raise ValueError(f"{_RAM_TABLE_ENV} must be 1, 0 or auto, got {value!r}")
+
+    table_nbytes = sum(table.nbytes for table in config.tables)
+    meminfo = _meminfo_available_bytes()
+    cgroup = _cgroup_available_bytes()
+    known = [v for v in (meminfo, cgroup) if v is not None]
+    available = min(known) if known else None
+    needed = table_nbytes + _RAM_TABLE_MARGIN_BYTES
+    enabled = available is not None and available >= needed
+
+    def gib(nbytes: int | None, missing: str = "unknown") -> str:
+        return missing if nbytes is None else f"{nbytes / 1024**3:.2f} GiB"
+
+    logger.info(
+        "SSD Stream RAM table: auto -> %s: available %s (MemAvailable %s, "
+        "cgroup headroom %s) %s table %s + %s margin. %s",
+        "on" if enabled else "off",
+        gib(available),
+        gib(meminfo),
+        gib(cgroup, "no limit"),
+        ">=" if enabled else "<",
+        gib(table_nbytes),
+        gib(_RAM_TABLE_MARGIN_BYTES),
+        "Gathering PLE rows from host RAM."
+        if enabled
+        else "Streaming PLE from NVMe instead (measured 0-5% slower decode); "
+        f"set {_RAM_TABLE_ENV}=1 to force the RAM table.",
+    )
+    return enabled
 
 
 def grouped_cpu_offload_enabled() -> bool:

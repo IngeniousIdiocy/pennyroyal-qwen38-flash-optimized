@@ -1,5 +1,3 @@
-import os
-import os
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 # Copyright 2023-2024 SGLang Team
@@ -725,7 +723,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
             and hidden_states.is_cuda
             and hidden_states.dtype == torch.bfloat16
             and hidden_states.is_contiguous()
-            and hidden_states.shape[0] <= int(os.environ.get("SGLANG_SM120_MOE_COLAUNCH_MAX_M", "1")) and hidden_states.shape[0] in (1, 2, 4)
+            and hidden_states.shape[0] <= envs.SGLANG_SM120_MOE_COLAUNCH_MAX_M.get() and hidden_states.shape[0] in (1, 2, 4)
             and hidden_states.shape[1] == 2560
             and not self.enable_shared_expert_fusion
         ):
@@ -807,7 +805,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
             and hidden_states.shape[-1] == 2560
             and hidden_states.is_contiguous()
             and _msg.moe_sum_shared_gate_enabled()
-            and os.environ.get("SGLANG_SM120_MOE_SINGLE_STREAM", "0") == "1"
+            and envs.SGLANG_SM120_MOE_SINGLE_PDL_STREAM.get()
         ):
             from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
 
@@ -864,7 +862,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
             not _SGLANG_EXPERIMENTAL_LORA_OPTI
             and self.shared_expert is not None
             and not getattr(self.experts, "inplace", getattr(getattr(self.experts, "moe_runner_config", None), "inplace", True))
-            and os.environ.get("SGLANG_SM120_MOE_CRITICAL_PDL_STREAM", "1") == "1"
+            and envs.SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM.get()
         )
         if use_alt_shared:
             with torch.cuda.stream(self.alt_stream):

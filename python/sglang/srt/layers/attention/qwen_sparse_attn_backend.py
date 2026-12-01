@@ -6,7 +6,6 @@ linear-attention layers continue to use GDN.
 
 from __future__ import annotations
 
-import os
 
 import logging
 import math
@@ -1188,7 +1187,7 @@ class QwenSparseAttnBackend(AttentionBackend):
             )
 
     def init_forward_metadata_in_graph(self, forward_batch) -> None:
-        if os.environ.get("SGLANG_SM120_QSA_IN_GRAPH_META", "1") == "0":
+        if not envs.SGLANG_SM120_QSA_GRAPH_METADATA.get():
             return
         bs = int(forward_batch.batch_size)
         if bs != 1:
@@ -2471,7 +2470,7 @@ class QwenSparseMultiStepDraftBackend:
             )
 
     def init_forward_metadata_in_graph(self, forward_batch) -> None:
-        if os.environ.get("SGLANG_SM120_QSA_IN_GRAPH_META", "1") == "0":
+        if not envs.SGLANG_SM120_QSA_GRAPH_METADATA.get():
             return
         bs = int(getattr(forward_batch, "batch_size", forward_batch.seq_lens.numel()))
         if bs != 1:

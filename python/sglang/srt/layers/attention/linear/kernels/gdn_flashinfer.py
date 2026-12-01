@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Optional
 
 import torch
 
+from sglang.srt.environ import envs
 from sglang.srt.layers.attention.linear.kernels.kernel_backend import (
     LinearAttnKernelBase,
 )
@@ -470,7 +471,7 @@ class FlashInferGDNKernel(LinearAttnKernelBase):
                 )
                 import flashinfer.gdn_kernels.gdn_decode_bf16_wy_output_only as _wy_mod
 
-                if os.environ.get("SGLANG_SM120_GDN_WY_STRIDED_QKV", "1") == "1":
+                if envs.SGLANG_SM120_GDN_WY_STRIDED_INPUT.get():
                     _wy_mod._STRIDED_QKV = True
 
                 # Cache per-layer BF16-contiguous A_log / dt_bias once (eliminates 36 bfloat16_copy/round)

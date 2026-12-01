@@ -8,6 +8,7 @@ from sglang.kernels.ops.mamba.causal_conv1d_triton import (
     causal_conv1d_update,
 )
 from sglang.srt.configs.hybrid_arch import hybrid_gdn_config
+from sglang.srt.environ import envs
 from sglang.srt.layers.attention.hybrid_linear_attn_backend import MambaAttnBackendBase
 from sglang.srt.layers.attention.linear.kernels.gdn_triton import TritonGDNKernel
 from sglang.srt.layers.attention.linear.utils import (
@@ -640,14 +641,12 @@ class GDNAttnBackend(MambaAttnBackendBase):
         device: torch.device,
     ) -> Optional[tuple[torch.Tensor, torch.Tensor]]:
         """Pre-allocate persistent FI-recovery b/a stash views for direct in_proj write."""
-        import os
 
         if (
             not self._recover_ssm
             or not forward_batch.forward_mode.is_target_verify()
             or forward_batch.spec_info is None
-            or os.environ.get("SGLANG_SM120_GDN_DIRECT_BA_STASH", "1").lower()
-            in ("0", "false", "off")
+            or not envs.SGLANG_SM120_GDN_DIRECT_BA_STASH.get()
         ):
             return None
         from sglang.srt.layers.attention.linear.kernels.gdn_flashinfer import (

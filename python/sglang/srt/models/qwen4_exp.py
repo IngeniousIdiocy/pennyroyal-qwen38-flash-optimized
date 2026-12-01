@@ -1,4 +1,3 @@
-import os
 """Inference-only Qwen4-Exp (text + VL) on the Qwen3.5 backbone."""
 
 import ctypes
@@ -2051,11 +2050,7 @@ class Qwen4ExpAttentionDecoderLayer(
         attention_kwargs = {}
         idx_stream = self.alt_stream
         if overlap_indexer:
-            if os.environ.get("SGLANG_SM120_QSA_HI_PRI_STREAM", "1").lower() not in (
-                "0",
-                "false",
-                "off",
-            ):
+            if envs.SGLANG_SM120_QSA_HI_PRI_STREAM.get():
                 idx_stream = _get_qsa_hi_pri_stream(hidden_states.device)
             # The indexer chain reads only hidden_states/positions and writes
             # QSA-private pool buffers, so it runs concurrently with the main
@@ -2080,8 +2075,7 @@ class Qwen4ExpAttentionDecoderLayer(
                 or forward_batch.forward_mode.is_target_verify()
             )
             and not forward_batch.forward_mode.is_idle()
-            and os.environ.get("SGLANG_SM120_QSA_OVERLAP_KV_STORE", "1").lower()
-            not in ("0", "false", "off")
+            and envs.SGLANG_SM120_QSA_OVERLAP_KV_STORE.get()
         ):
             from sglang.srt.model_executor.forward_context import get_token_to_kv_pool
 

@@ -185,3 +185,79 @@ def test_manifest_rejects_parent_path(tmp_path):
 
     with pytest.raises(ValueError, match="must stay inside"):
         config.load_manifest(manifest)
+
+
+GIB = 1024**3
+
+
+def _ram_table_case(tmp_path, monkeypatch, *, mem_available, cgroup=None, env=None):
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(f"MemTotal: 65000000 kB\nMemAvailable: {mem_available // 1024} kB\n")
+    proc_cgroup = tmp_path / "cgroup"
+    cgroup_root = tmp_path / "sys-fs-cgroup"
+    unit = cgroup_root / "system.slice" / "server.service"
+    unit.mkdir(parents=True, exist_ok=True)
+    proc_cgroup.write_text("0::/system.slice/server.service\n")
+    if cgroup is not None:
+        limit, current, file_bytes = cgroup
+        (unit / "memory.max").write_text(f"{limit}\n")
+        (unit / "memory.current").write_text(f"{current}\n")
+        (unit / "memory.stat").write_text(f"anon 1\nfile {file_bytes}\nshmem 0\n")
+    monkeypatch.setattr(config, "_MEMINFO", meminfo)
+    monkeypatch.setattr(config, "_PROC_CGROUP", proc_cgroup)
+    monkeypatch.setattr(config, "_CGROUP_ROOT", cgroup_root)
+    if env is None:
+        monkeypatch.delenv("SGLANG_SSD_STREAM_RAM_TABLE", raising=False)
+    else:
+        monkeypatch.setenv("SGLANG_SSD_STREAM_RAM_TABLE", env)
+    config.ram_table_enabled.cache_clear()
+    table = config.SSDStreamTable(
+        layer=0,
+        path=tmp_path / "layer-0.bin",
+        sha256="0" * 64,
+        dtype="float8_e4m3fn",
+        rows=1,
+        columns=1,
+        row_start=0,
+        nbytes=int(47.68 * GIB),
+    )
+    return config.ram_table_enabled(
+        config.SSDStreamConfig(manifest_path=tmp_path / "m.json", tables=(table,))
+    )
+
+
+def test_ram_table_auto_on_with_enough_memory(tmp_path, monkeypatch):
+    # MemAvailable observed before the table load on a 62 GiB WSL2 guest.
+    assert _ram_table_case(tmp_path, monkeypatch, mem_available=int(56.68 * GIB))
+
+
+def test_ram_table_auto_off_on_small_host(tmp_path, monkeypatch):
+    assert not _ram_table_case(tmp_path, monkeypatch, mem_available=40 * GIB)
+
+
+def test_ram_table_auto_respects_cgroup_limit(tmp_path, monkeypatch):
+    # 44 GiB MemoryMax with 6 GiB used, 2 GiB of it page cache: 40 GiB headroom.
+    assert not _ram_table_case(
+        tmp_path,
+        monkeypatch,
+        mem_available=56 * GIB,
+        cgroup=(44 * GIB, 6 * GIB, 2 * GIB),
+    )
+    # Page cache counts as reclaimable: a 60 GiB cap with 30 GiB of cache is fine.
+    assert _ram_table_case(
+        tmp_path,
+        monkeypatch,
+        mem_available=58 * GIB,
+        cgroup=(60 * GIB, 33 * GIB, 30 * GIB),
+    )
+
+
+def test_ram_table_explicit_values_override_auto(tmp_path, monkeypatch):
+    assert _ram_table_case(tmp_path, monkeypatch, mem_available=1 * GIB, env="1")
+    assert not _ram_table_case(tmp_path, monkeypatch, mem_available=500 * GIB, env="0")
+    assert _ram_table_case(tmp_path, monkeypatch, mem_available=60 * GIB, env="auto")
+
+
+def test_ram_table_rejects_unknown_value(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="must be 1, 0 or auto"):
+        _ram_table_case(tmp_path, monkeypatch, mem_available=60 * GIB, env="true")

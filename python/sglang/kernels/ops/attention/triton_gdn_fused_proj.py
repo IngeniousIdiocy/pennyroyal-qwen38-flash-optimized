@@ -1,10 +1,10 @@
 from __future__ import annotations
-import os
 
 import torch
 import triton
 import triton.language as tl
 
+from sglang.srt.environ import envs
 from sglang.srt.utils import get_bool_env_var, is_hip
 
 _is_hip = is_hip()
@@ -295,7 +295,7 @@ def fused_qkvzba_split_reshape_cat_contiguous(
         batch <= 4
         and mixed_qkvz.is_contiguous()
         and mixed_ba.is_contiguous()
-        and os.environ.get("SGLANG_SM120_ZERO_COPY_QKVZBA", "1") == "1"
+        and envs.SGLANG_SM120_GDN_QKVZBA_VIEWS.get()
     ):
         mixed_qkv = mixed_qkvz[:, :qkv_dim_t]
         z = mixed_qkvz[:, qkv_dim_t:].view(batch, num_heads_v, head_v)

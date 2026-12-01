@@ -39,6 +39,7 @@ from sglang.srt.configs.qwen3_5 import (
 
 # Distributed
 from sglang.srt.distributed import get_pp_group
+from sglang.srt.environ import envs
 from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
 from sglang.srt.eplb.expert_location import ModelConfigForExpertLocation
 from sglang.srt.layers.attention.mamba.mamba import mamba_v2_sharded_weight_loader
@@ -950,7 +951,7 @@ class Qwen3_5GatedDeltaNet(nn.Module):
             and getattr(self.norm, "bias", None) is None
             and getattr(self.norm, "group_size", None) is None
             and getattr(self.norm, "norm_before_gate", False)
-                and os.environ.get("SGLANG_SM120_GDN_FUSE_NORM", "0") == "1"
+                and envs.SGLANG_SM120_GDN_FUSED_GATED_NORM.get()
             and getattr(self.out_proj, "weight", None) is not None
             and self.out_proj.weight.dtype == torch.float8_e4m3fn
             and getattr(self.out_proj, "weight_scale_inv", None) is not None

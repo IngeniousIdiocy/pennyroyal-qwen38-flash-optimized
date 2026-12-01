@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Optional
 
 import torch
@@ -11,24 +10,17 @@ from sglang.kernels.jit.utils import (
     load_jit,
     make_cpp_args,
 )
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi.module import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_MXFP8_GEMV", "1").lower() not in ("0", "false", "off")
-_GDN_NORM_OUT_FUSE_ENABLED = os.environ.get("SGLANG_SM120_GDN_NORM_OUT_FUSE", "1").lower() not in (
-    "0",
-    "false",
-    "off",
-)
+_ENABLED = envs.SGLANG_SM120_MXFP8_GEMV.get()
+_GDN_NORM_OUT_FUSE_ENABLED = envs.SGLANG_SM120_GDN_NORM_OUT_FUSE.get()
 _MAX_M = 8
 _GDN_FUSE_MAX_M = 1
-_GDN_PDL_NORM_ENABLED = os.environ.get("SGLANG_SM120_GDN_PDL_NORM", "1").lower() not in (
-    "0",
-    "false",
-    "off",
-)
-_QSA_SIGMOID_OUT_FUSE_ENABLED = os.environ.get("SGLANG_SM120_QSA_SIGMOID_OUT_FUSE", "1").lower() not in ("0", "false", "off")
+_GDN_PDL_NORM_ENABLED = envs.SGLANG_SM120_GDN_PDL_NORM.get()
+_QSA_SIGMOID_OUT_FUSE_ENABLED = envs.SGLANG_SM120_QSA_SIGMOID_OUT_FUSE.get()
 _QSA_FUSE_MAX_M = 1
 
 
@@ -290,11 +282,7 @@ def mxfp8_w8a16_gemv_sigmoid_mul_k6144(
     return out
 
 
-_GDN_IN_PROJ_FOLD_ENABLED = os.environ.get("SGLANG_SM120_GDN_IN_PROJ_FOLD", "1").lower() not in (
-    "0",
-    "false",
-    "off",
-)
+_GDN_IN_PROJ_FOLD_ENABLED = envs.SGLANG_SM120_GDN_IN_PROJ_FOLD.get()
 
 
 def mxfp8_w8a16_gemv_with_bf16_aux_supported(

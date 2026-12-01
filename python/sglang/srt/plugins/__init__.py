@@ -11,6 +11,7 @@ Plugins are discovered automatically when installed via pip.
 """
 
 import logging
+import os
 from collections.abc import Callable
 from importlib.metadata import entry_points
 from typing import Any
@@ -125,6 +126,20 @@ def load_plugins():
         GENERAL_PLUGINS_GROUP,
         excluded_dists=_get_excluded_dists(),
     )
+
+    # PENNY_PLE_BACKEND=nvme needs the ssd_stream reader. If it is missing the
+    # PLE table is silently placed on the GPU and fills it, so stop here.
+    if os.environ.get("PENNY_PLE_BACKEND") == "nvme" and "ssd_stream" not in plugins:
+        raise SystemExit(
+            "PENNY_PLE_BACKEND=nvme, but the ssd_stream NVMe PLE reader plugin "
+            "was not loaded (no importable 'ssd_stream' entry point in group "
+            f"{GENERAL_PLUGINS_GROUP}, or SGLANG_PLUGINS excludes it). Without "
+            "it the 47.68 GiB PLE table would be loaded onto the GPU. Fix: run "
+            "'PYTHON=<repo>/.venv/bin/python bash tools/ple_nvme/install.sh' "
+            "once, then put '<repo>/.ple-nvme' FIRST on PYTHONPATH (before "
+            "tools/ple_nvme/ssd_stream/src, which has no compiled _io module), "
+            "or launch with scripts/pennyroyal/launch_sm120.sh."
+        )
 
     for name, (func, dist_name) in plugins.items():
         source = HookSource(plugin_name=name, dist_name=dist_name)

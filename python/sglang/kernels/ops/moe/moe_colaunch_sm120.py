@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 import torch
 
 from sglang.kernels.jit.utils import cache_once, is_arch_support_pdl, load_jit, make_cpp_args
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi.module import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_MOE_COLAUNCH", "1").lower() not in ("0", "false", "off")
-_TRIGGER_KT = int(os.environ.get("SGLANG_SM120_MOE_COLAUNCH_TKT", "5"))
-_PIPE_DEPTH = int(os.environ.get("SGLANG_SM120_MOE_COLAUNCH_W2D", "3"))
-_HC_TRIG = int(os.environ.get("SGLANG_SM120_MOE_COLAUNCH_HCTRIG", "8"))
+_ENABLED = envs.SGLANG_SM120_MOE_COLAUNCH.get()
+_TRIGGER_KT = envs.SGLANG_SM120_MOE_COLAUNCH_TKT.get()
+_PIPE_DEPTH = envs.SGLANG_SM120_MOE_COLAUNCH_W2D.get()
+_HC_TRIG = envs.SGLANG_SM120_MOE_COLAUNCH_HCTRIG.get()
 
 
 @cache_once

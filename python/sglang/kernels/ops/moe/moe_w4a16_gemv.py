@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from sglang.kernels.jit.utils import load_jit, make_cpp_args
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi import Module
@@ -46,7 +47,7 @@ def _get_w2_splitk_bufs(device: torch.device) -> tuple[torch.Tensor, torch.Tenso
 
 def moe_w4a16_gemv_enabled() -> bool:
     return (
-        os.environ.get("SGLANG_SM120_MOE_W4A16_GEMV", "1") == "1"
+        envs.SGLANG_SM120_MOE_MARLIN_GEMV.get()
         and torch.cuda.is_available()
         and torch.cuda.get_device_capability()[0] == 12
     )
@@ -54,8 +55,7 @@ def moe_w4a16_gemv_enabled() -> bool:
 
 def fuse_router_w13_enabled() -> bool:
     return (
-        os.environ.get("SGLANG_SM120_FUSE_ROUTER_W13", "1").lower()
-        not in ("0", "false", "off")
+        envs.SGLANG_SM120_FUSE_ROUTER_W13.get()
         and moe_w4a16_gemv_enabled()
     )
 

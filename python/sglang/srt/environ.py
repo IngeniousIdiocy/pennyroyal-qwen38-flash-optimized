@@ -165,6 +165,22 @@ class EnvOptionalBool(EnvBool):
         return self.parse(value)
 
 
+class EnvSwitch(EnvBool):
+    """On/off switch for this fork's SM120 fast paths: also accepts on/off."""
+
+    def parse(self, value: str) -> bool:
+        if value.lower() in ("on", "off"):
+            return value.lower() == "on"
+        return EnvBool.parse(self, value)
+
+
+class EnvOptionalSwitch(EnvOptionalBool):
+    """EnvSwitch with an automatic state: unset or blank reads as None."""
+
+    def parse(self, value: str) -> bool:
+        return EnvSwitch.parse(self, value)
+
+
 class EnvInt(EnvField):
     def parse(self, value: str) -> int:
         try:
@@ -1655,6 +1671,73 @@ class Envs:
         "/tmp/sglang_weight_cache_rank{global_rank}.ready"
     )
 
+    # ===================================================================
+    # SM120 decode fast paths (pennyroyal-qwen38-flash-optimized)
+    # ===================================================================
+    # Each switch names its feature; true enables and false disables it, and
+    # each fast path also checks its own shape/device support before running.
+    # SM120-SWITCHES.md documents what each one controls and its fallback.
+    SGLANG_SM120_BF16_GEMV = EnvSwitch(True)
+    SGLANG_SM120_BF16_GEMV_V2 = EnvSwitch(True)
+    SGLANG_SM120_BF16_MOE_GEMV = EnvSwitch(True)
+    SGLANG_SM120_FAST_TOPK_SPLITK = EnvSwitch(True)
+    SGLANG_SM120_FAST_TOPK_SPLITS = EnvInt(24)
+    SGLANG_SM120_FAST_TOPK_MIN_COLS = EnvInt(4096)
+    SGLANG_SM120_FAST_TOPK_MAX_BATCH = EnvInt(16)
+    SGLANG_SM120_FUSED_CONV_GDN = EnvSwitch(True)
+    SGLANG_SM120_FUSED_CONV_GDN_NORM = EnvSwitch(True)
+    SGLANG_SM120_FUSED_CONV_GDN_VTILES = EnvInt(4)
+    SGLANG_SM120_FUSED_FP8_KV_STORE = EnvSwitch(True)
+    SGLANG_SM120_FUSE_ROUTER_W13 = EnvSwitch(True)
+    SGLANG_SM120_GDN_DIRECT_BA_STASH = EnvSwitch(True)
+    # Opt-in (off by default): gated RMSNorm fused into the GDN decode kernel.
+    SGLANG_SM120_GDN_FUSED_GATED_NORM = EnvSwitch(False)
+    SGLANG_SM120_GDN_IN_PROJ_FOLD = EnvSwitch(True)
+    SGLANG_SM120_GDN_NORM_OUT_FUSE = EnvSwitch(True)
+    SGLANG_SM120_GDN_PDL_NORM = EnvSwitch(True)
+    SGLANG_SM120_GDN_QKVZBA_VIEWS = EnvSwitch(True)
+    SGLANG_SM120_GDN_WY_STRIDED_INPUT = EnvSwitch(True)
+    SGLANG_SM120_HC_CN_MIX_FUSE = EnvSwitch(True)
+    SGLANG_SM120_HC_CN_MAX_M = EnvInt(1)
+    SGLANG_SM120_HC_COMBINE_NORM = EnvSwitch(True)
+    SGLANG_SM120_HC_MIX_CN_MODE = EnvInt(17)
+    SGLANG_SM120_HC_MIX_CUDA = EnvSwitch(True)
+    SGLANG_SM120_HC_MIX_MULTI_MODE = EnvInt(44)
+    SGLANG_SM120_MOE_COLAUNCH = EnvSwitch(True)
+    SGLANG_SM120_MOE_COLAUNCH_HCTRIG = EnvInt(8)
+    SGLANG_SM120_MOE_COLAUNCH_MAX_M = EnvInt(1)
+    SGLANG_SM120_MOE_COLAUNCH_TKT = EnvInt(5)
+    SGLANG_SM120_MOE_COLAUNCH_W2D = EnvInt(3)
+    SGLANG_SM120_MOE_MARLIN_GEMV = EnvSwitch(True)
+    SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM = EnvSwitch(True)
+    # Opt-in (off by default): shared expert, router and experts on one PDL stream.
+    SGLANG_SM120_MOE_SINGLE_PDL_STREAM = EnvSwitch(False)
+    SGLANG_SM120_MOE_SUM_SHARED_GATE = EnvSwitch(True)
+    SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING = EnvSwitch(True)
+    SGLANG_SM120_MXFP8_GEMV = EnvSwitch(True)
+    SGLANG_SM120_MXFP8_GEMV_SILU = EnvSwitch(True)
+    SGLANG_SM120_PLE_POST_FUSE = EnvSwitch(True)
+    SGLANG_SM120_QSA_COMPACT_KV = EnvSwitch(True)
+    SGLANG_SM120_QSA_GRAPH_METADATA = EnvSwitch(True)
+    SGLANG_SM120_QSA_HI_PRI_STREAM = EnvSwitch(True)
+    SGLANG_SM120_QSA_OVERLAP_KV_STORE = EnvSwitch(True)
+    SGLANG_SM120_QSA_SIGMOID_OUT_FUSE = EnvSwitch(True)
+    SGLANG_SM120_QSA_SPARSE_GQA_DECODE = EnvSwitch(True)
+    SGLANG_SM120_ROUTER_FUSED_TOPK = EnvSwitch(True)
+    SGLANG_SM120_ROUTER_GEMV_TOPK = EnvSwitch(True)
+    SGLANG_SM120_ROUTER_V2 = EnvSwitch(True)
+    # NVMe PLE reader (tools/ple_nvme/ssd_stream). SGLANG_SSD_STREAM_RAM_TABLE
+    # (1 / 0 / auto) is resolved by the reader itself, see its config.py.
+    SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL = EnvSwitch(True)
+    # Opt-in (off by default): overlap PLE staging with CUDA-graph replay.
+    SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP = EnvSwitch(False)
+    SGLANG_SSD_STREAM_LOG_EVERY = EnvInt(0)
+    SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES = EnvSwitch(True)
+    # Unset: on when the RAM table is off (NVMe streaming), off when it is on.
+    SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH = EnvOptionalSwitch()
+    # Unset: on when the RAM table is on, off otherwise.
+    SGLANG_SSD_STREAM_STAGING_SPIN_POLL = EnvOptionalSwitch()
+
 
 envs = Envs()
 EnvField._allow_set_name = False
@@ -1838,6 +1921,37 @@ def redirect_third_party_caches():
 
 
 _handle_deprecated_envs()
+
+# Switch names this fork changed; setting an old name stops startup instead of
+# being ignored. Values for the new names: 1/true/yes/on or 0/false/no/off.
+_RENAMED_SWITCHES: Dict[str, str] = {
+    "SGLANG_SM120_MOE_W4A16_GEMV": "SGLANG_SM120_MOE_MARLIN_GEMV",
+    "SGLANG_SM120_ZERO_COPY_QKVZBA": "SGLANG_SM120_GDN_QKVZBA_VIEWS",
+    "SGLANG_SM120_GDN_WY_STRIDED_QKV": "SGLANG_SM120_GDN_WY_STRIDED_INPUT",
+    "SGLANG_SM120_MOE_CRITICAL_PDL_STREAM": "SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM",
+    "SGLANG_SM120_MTP_PRUNE_DRAFT_EXTEND": "SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING",
+    "SGLANG_SM120_QSA_IN_GRAPH_META": "SGLANG_SM120_QSA_GRAPH_METADATA",
+    "SGLANG_SM120_MOE_SINGLE_STREAM": "SGLANG_SM120_MOE_SINGLE_PDL_STREAM",
+    "SGLANG_SM120_GDN_FUSE_NORM": "SGLANG_SM120_GDN_FUSED_GATED_NORM",
+    "SGLANG_SSD_STREAM_FAST_GRAPH_SIGNAL": "SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL",
+    "SGLANG_SSD_STREAM_GRAPH_OVERLAP": "SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP",
+    "SGLANG_SSD_STREAM_RAM_HUGEPAGE": "SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES",
+    "SGLANG_SSD_STREAM_STAGE_A_PREFIX": "SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH",
+    "SGLANG_SSD_STREAM_SPIN_POLL": "SGLANG_SSD_STREAM_STAGING_SPIN_POLL",
+}
+
+
+def _reject_renamed_switches():
+    found = [old for old in _RENAMED_SWITCHES if old in os.environ]
+    if found:
+        raise RuntimeError(
+            "Renamed SM120 switches are set; their old parsing differed, so they "
+            "are not forwarded. Rename them (see SM120-SWITCHES.md): "
+            + ", ".join(f"{old} -> {_RENAMED_SWITCHES[old]}" for old in found)
+        )
+
+
+_reject_renamed_switches()
 
 # Trigger auto-injection of CUDA coredump env vars when SGLANG_CUDA_COREDUMP=1.
 # Best-effort; for strict guarantees, set CUDA_* env vars in the shell before

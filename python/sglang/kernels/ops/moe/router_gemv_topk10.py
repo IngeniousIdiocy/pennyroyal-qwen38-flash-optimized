@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from typing import TYPE_CHECKING, Tuple
 
 import torch
 
 from sglang.kernels.jit.utils import is_arch_support_pdl, load_jit, make_cpp_args
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_ROUTER_GEMV_TOPK", "1").lower() not in ("0", "false", "off")
-_V2_ENABLED = os.environ.get("SGLANG_SM120_ROUTER_V2", "1").lower() not in ("0", "false", "off")
-_FUSED_TOPK_ENABLED = os.environ.get("SGLANG_SM120_ROUTER_FUSED_TOPK", "1").lower() not in ("0", "false", "off")
+_ENABLED = envs.SGLANG_SM120_ROUTER_GEMV_TOPK.get()
+_V2_ENABLED = envs.SGLANG_SM120_ROUTER_V2.get()
+_FUSED_TOPK_ENABLED = envs.SGLANG_SM120_ROUTER_FUSED_TOPK.get()
 _SCRATCH_CACHE: dict[tuple[int, int], torch.Tensor] = {}
 _COUNTER_CACHE: dict[int, torch.Tensor] = {}
 

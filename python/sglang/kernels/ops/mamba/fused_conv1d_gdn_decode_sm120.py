@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 import torch
 
 from sglang.kernels.jit.utils import cache_once, is_arch_support_pdl, load_jit, make_cpp_args
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi.module import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_FUSED_CONV_GDN", "1").lower() not in ("0", "false", "off")
-_FUSE_NORM = os.environ.get("SGLANG_SM120_FUSED_CONV_GDN_NORM", "1").lower() not in ("0", "false", "off")
-_NUM_V_TILES = int(os.environ.get("SGLANG_SM120_FUSED_CONV_GDN_VTILES", "4"))
+_ENABLED = envs.SGLANG_SM120_FUSED_CONV_GDN.get()
+_FUSE_NORM = envs.SGLANG_SM120_FUSED_CONV_GDN_NORM.get()
+_NUM_V_TILES = envs.SGLANG_SM120_FUSED_CONV_GDN_VTILES.get()
 
 _SCRATCH_CACHE: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = {}
 

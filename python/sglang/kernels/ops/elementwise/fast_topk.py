@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Optional
 
 import torch
 
+from sglang.srt.environ import envs
+
 _ZERO_ROW_STARTS_CACHE: dict[torch.device, torch.Tensor] = {}
 _SPLITK_WORKSPACE_CACHE: dict[tuple[torch.device, int, int], tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
-_SPLITK_ENABLED = os.environ.get("SGLANG_SM120_FAST_TOPK_SPLITK", "1").lower() not in ("0", "false", "off")
-_SPLITK_SPLITS = int(os.environ.get("SGLANG_SM120_FAST_TOPK_SPLITS", "24"))
-_SPLITK_MIN_COLS = int(os.environ.get("SGLANG_SM120_FAST_TOPK_MIN_COLS", "4096"))
-_SPLITK_MAX_BATCH = int(os.environ.get("SGLANG_SM120_FAST_TOPK_MAX_BATCH", "16"))
+_SPLITK_ENABLED = envs.SGLANG_SM120_FAST_TOPK_SPLITK.get()
+_SPLITK_SPLITS = envs.SGLANG_SM120_FAST_TOPK_SPLITS.get()
+_SPLITK_MIN_COLS = envs.SGLANG_SM120_FAST_TOPK_MIN_COLS.get()
+_SPLITK_MAX_BATCH = envs.SGLANG_SM120_FAST_TOPK_MAX_BATCH.get()
 _SPLITK_MAX_CAND = 16384
 
 from sglang.kernels.jit.utils import (

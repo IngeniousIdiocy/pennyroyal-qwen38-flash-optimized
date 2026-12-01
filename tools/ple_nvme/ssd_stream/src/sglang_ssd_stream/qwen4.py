@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Iterable
 
 import sglang.srt.models.qwen4_exp as qwen4
 import torch
+from sglang.srt.environ import envs
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.runner import get_is_capture_mode
 from sglang.srt.utils import logger
 
 from .backend import SSDStreamEmbedding
-from .config import get_config
+from .config import get_config, ram_table_enabled
 from .cuda_signal import GraphStreamReadySignal
 from .qwen4_lookup import (
     draft_prefix_lookup_ids,
@@ -79,17 +79,16 @@ class Qwen4PLELayer(qwen4.Qwen4ExpPLELayer):
         self._ssd_graph_ready_event.record(torch.cuda.current_stream())
         self._ssd_graph_ready_signal = (
             GraphStreamReadySignal()
-            if os.environ.get("SGLANG_SSD_STREAM_FAST_GRAPH_SIGNAL", "1") != "0"
+            if envs.SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL.get()
             else None
         )
         self._ssd_graph_lookup_buffers: dict[int, torch.Tensor] = {}
         self._ssd_prefix_lookup_buffer: torch.Tensor | None = None
         self._ssd_suffix_lookup_buffers: dict[int, torch.Tensor] = {}
         self._ssd_staged_prefix: tuple[int, int, int] | None = None
-        _ram_table = os.environ.get("SGLANG_SSD_STREAM_RAM_TABLE", "1") != "0"
-        _default_stage_a = "0" if _ram_table else "1"
+        stage_a = envs.SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH.get()
         self._ssd_stage_a_enabled = (
-            os.environ.get("SGLANG_SSD_STREAM_STAGE_A_PREFIX", _default_stage_a) != "0"
+            not ram_table_enabled(get_config()) if stage_a is None else stage_a
         )
 
     def _get_prefetch_buffer(

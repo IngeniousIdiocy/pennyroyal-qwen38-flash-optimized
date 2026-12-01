@@ -54,7 +54,8 @@ Online SM120 MXFP8 is independently opt-in with the literal setting
 `SGLANG_SM120_ONLINE_MXFP8=true`; its default is `false`.
 The optional reader is imported only in NVMe mode; its registration also requires
 the explicit mode, protecting RAM/27B startup from plugin auto-discovery.
-The launcher requires Pennyroyal adapter build `0.2.0+pennyroyal2`; older local
+The launcher requires adapter build `0.2.0+pennyroyal2.sm120opt1` (this fork's
+build of Pennyroyal's `0.2.0+pennyroyal2`); older local
 adapter builds are rejected because they lack the complete hook-application guard.
 
 The launcher checks source/overlay identity. Server
@@ -74,9 +75,15 @@ Apache-2.0, retaining its license. AntigravityAI's
 established prior integration against Penny v2.3.0. Its later NVFP4-pinned PLE
 branch is not this FP8 streaming path.
 
-The reader, gather implementation and graph adapter are unchanged from that
-release. Local changes are opt-in/fail-loud registration, payload checksum
-validation and launcher/artifact preparation. The upstream CLI runtime installer
+Penny Royal v3.1.7 shipped the reader, gather implementation and graph adapter
+unchanged from that release, with local changes limited to opt-in/fail-loud
+registration, payload checksum validation and launcher/artifact preparation.
+This fork (version `0.2.0+pennyroyal2.sm120opt1`) modifies the reader further:
+an optional host-RAM copy of the PLE table (`SGLANG_SSD_STREAM_RAM_TABLE`,
+default `auto`), spin-poll and CUDA-graph overlap of PLE staging
+(`backend.py`, `qwen4.py`), and two new modules, `cuda_signal.py` and
+`qwen4_lookup.py`. See [MODIFICATIONS.md](../../MODIFICATIONS.md) and
+[SM120-SWITCHES.md](../../SM120-SWITCHES.md). The upstream CLI runtime installer
 is not exposed by this package; no replacement
 QSA/MTP runtime payload is included. The adapter retains Penny's table payload
 hashing but replaces the pinned-table gather with SSD row staging.

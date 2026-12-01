@@ -1,0 +1,134 @@
+# SM120 runtime switches
+
+Every environment variable this fork adds on top of Penny Royal v3.1.7. They are
+registered in `python/sglang/srt/environ.py` (section "SM120 decode fast
+paths"), except `SGLANG_SSD_STREAM_RAM_TABLE`, which the NVMe PLE reader
+resolves itself.
+
+**One rule for on/off switches.** The name says what the feature is.
+`1`, `true`, `yes`, `on` enable it; `0`, `false`, `no`, `off` disable it (case
+does not matter). Any other value is ignored with a warning and the default
+applies. Every fast path also checks its own shape, dtype and device support at
+the call site, so "on" means "used where supported".
+
+With every variable unset, the kernels and paths that run are the same as at
+commit `0ae003570`. The one intended difference is `SGLANG_SSD_STREAM_RAM_TABLE`,
+whose default changed from on to `auto` (see below).
+
+## Renamed in this commit
+
+The old spellings parsed values inconsistently (for example
+`SGLANG_SM120_MOE_W4A16_GEMV=true` disabled the kernel). They are not
+forwarded: if an old name is set, startup stops with an error that names the new
+one. Values `0` and `1` keep their meaning under the new names.
+
+| Old name (at `0ae003570`) | Old parsing | New name | Default |
+|---|---|---|---|
+| `SGLANG_SM120_MOE_W4A16_GEMV` | on only for `1` | `SGLANG_SM120_MOE_MARLIN_GEMV` | on |
+| `SGLANG_SM120_ZERO_COPY_QKVZBA` | on only for `1` | `SGLANG_SM120_GDN_QKVZBA_VIEWS` | on |
+| `SGLANG_SM120_GDN_WY_STRIDED_QKV` | on only for `1` | `SGLANG_SM120_GDN_WY_STRIDED_INPUT` | on |
+| `SGLANG_SM120_MOE_CRITICAL_PDL_STREAM` | on only for `1` | `SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM` | on |
+| `SGLANG_SM120_MTP_PRUNE_DRAFT_EXTEND` | off only for `0` | `SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING` | on |
+| `SGLANG_SM120_QSA_IN_GRAPH_META` | off only for `0` | `SGLANG_SM120_QSA_GRAPH_METADATA` | on |
+| `SGLANG_SM120_MOE_SINGLE_STREAM` | on only for `1` | `SGLANG_SM120_MOE_SINGLE_PDL_STREAM` | off (opt-in) |
+| `SGLANG_SM120_GDN_FUSE_NORM` | on only for `1` | `SGLANG_SM120_GDN_FUSED_GATED_NORM` | off (opt-in) |
+| `SGLANG_SSD_STREAM_FAST_GRAPH_SIGNAL` | off only for `0` | `SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL` | on |
+| `SGLANG_SSD_STREAM_GRAPH_OVERLAP` | on only for `1` | `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP` | off (opt-in) |
+| `SGLANG_SSD_STREAM_RAM_HUGEPAGE` | off only for `0` | `SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES` | on |
+| `SGLANG_SSD_STREAM_STAGE_A_PREFIX` | off only for `0` | `SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH` | automatic |
+| `SGLANG_SSD_STREAM_SPIN_POLL` | on only for `1` | `SGLANG_SSD_STREAM_STAGING_SPIN_POLL` | automatic |
+
+The other switches kept their names. They already accepted `0`/`false`/`off`
+as off; the only spelling whose meaning changed is `no` (and `n`), which used
+to leave them on and now turns them off.
+
+## Off by default (opt-in)
+
+Three switches are off unless set, because they were off at `0ae003570`:
+`SGLANG_SM120_MOE_SINGLE_PDL_STREAM`, `SGLANG_SM120_GDN_FUSED_GATED_NORM` and
+`SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`. The measured launch
+(`scripts/pennyroyal/launch_sm120.sh`) sets
+`SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`.
+
+## Kernel fast paths
+
+"Off" means the call site uses the code path that Penny Royal v3.1.7 uses.
+
+| Variable | Default | When on | When off (fallback) | Read at |
+|---|---|---|---|---|
+| `SGLANG_SM120_MOE_MARLIN_GEMV` | on | SM120 GEMV for the NVFP4 Marlin-layout MoE experts at small M (decode and verify), including the W2 split-K reduce | Marlin fused MoE (`fused_marlin_moe`) | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:50` |
+| `SGLANG_SM120_FUSE_ROUTER_W13` | on (also needs `MOE_MARLIN_GEMV`) | router output feeds the W13 GEMV in one launch | separate router and W13 launches | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:58` |
+| `SGLANG_SM120_MOE_COLAUNCH` | on | router + shared-expert up, then W13 + shared-expert down, co-launched in single grids for M in {1, 2, 4} | separate MoE and shared-expert launches | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:13` |
+| `SGLANG_SM120_MOE_SUM_SHARED_GATE` | on | fused sum of routed output and gated shared-expert output | unfused sum and gate | `python/sglang/kernels/ops/moe/moe_sum_shared_gate.py:18` |
+| `SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM` | on | shared expert runs on the alternate stream so the routed-expert chain stays on the main stream | shared expert on the main stream | `python/sglang/srt/models/qwen2_moe.py:865` |
+| `SGLANG_SM120_MOE_SINGLE_PDL_STREAM` | off | opt-in: shared expert, router, W13 and W2 on one PDL stream for M <= 4 | two-stream path above | `python/sglang/srt/models/qwen2_moe.py:808` |
+| `SGLANG_SM120_ROUTER_GEMV_TOPK` | on | SM120 router GEMV with top-10 selection | upstream router GEMM + top-k | `python/sglang/kernels/ops/moe/router_gemv_topk10.py:14` |
+| `SGLANG_SM120_ROUTER_FUSED_TOPK` | on | router kernel variant with top-k fused in (mode 4) | variant chosen by `ROUTER_V2` | `python/sglang/kernels/ops/moe/router_gemv_topk10.py:16` |
+| `SGLANG_SM120_ROUTER_V2` | on | router kernel variant 0 when fused top-k is off | variant 1 | `python/sglang/kernels/ops/moe/router_gemv_topk10.py:15` |
+| `SGLANG_SM120_BF16_MOE_GEMV` | on | BF16 MoE GEMV for the unquantized draft-model experts | FlashInfer CUTLASS fused MoE | `python/sglang/kernels/ops/moe/bf16_moe_gemv.py:18` |
+| `SGLANG_SM120_BF16_GEMV` | on | BF16 GEMV for small-M unquantized linears | upstream BF16 GEMM | `python/sglang/kernels/ops/gemm/bf16_gemv_sm120.py:18` |
+| `SGLANG_SM120_BF16_GEMV_V2` | on | BF16 GEMV dispatch mode 0 | dispatch mode -1 | `python/sglang/kernels/ops/gemm/bf16_gemv_sm120.py:19` |
+| `SGLANG_SM120_MXFP8_GEMV` | on | W8A16 GEMV for small-M rowwise-FP8 linears (online FP8 path); also gates the three fusions below | upstream rowwise-FP8 GEMM | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:18` |
+| `SGLANG_SM120_GDN_NORM_OUT_FUSE` | on | GDN gated norm fused into the out_proj GEMV | separate norm and GEMV | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:19` |
+| `SGLANG_SM120_GDN_PDL_NORM` | on | GDN gated norm as a PDL kernel ahead of the GEMV | unfused norm | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:22` |
+| `SGLANG_SM120_QSA_SIGMOID_OUT_FUSE` | on | QSA sigmoid gate fused into the o_proj GEMV | separate gate and GEMV | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:23` |
+| `SGLANG_SM120_GDN_IN_PROJ_FOLD` | on | GDN in_proj GEMV writes its BF16 auxiliary output in the same launch | separate launches | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:285` |
+| `SGLANG_SM120_MXFP8_GEMV_SILU` | on | W8A16 GEMV with fused SiLU-and-mul (shared-expert up projection) | GEMM then SiLU-and-mul | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv_silu.py:18` |
+| `SGLANG_SM120_FUSED_CONV_GDN` | on | fused causal Conv1D + GDN recurrent decode kernel | upstream conv then GDN decode | `python/sglang/kernels/ops/mamba/fused_conv1d_gdn_decode_sm120.py:13` |
+| `SGLANG_SM120_FUSED_CONV_GDN_NORM` | on | the fused kernel above also applies the gated norm | norm applied separately | `python/sglang/kernels/ops/mamba/fused_conv1d_gdn_decode_sm120.py:14` |
+| `SGLANG_SM120_GDN_FUSED_GATED_NORM` | off | opt-in: gated RMSNorm fused into the GDN attention call at decode (M = 1, FP8 out_proj) | norm after attention | `python/sglang/srt/models/qwen3_5.py:954` |
+| `SGLANG_SM120_GDN_DIRECT_BA_STASH` | on | target-verify writes b/a straight into persistent FlashInfer recovery stash views | stash filled by a copy | `python/sglang/srt/layers/attention/linear/gdn_backend.py:649` |
+| `SGLANG_SM120_GDN_WY_STRIDED_INPUT` | on | FlashInfer GDN WY output-only kernel reads strided QKV without a contiguous copy | contiguous copy first | `python/sglang/srt/layers/attention/linear/kernels/gdn_flashinfer.py:474` |
+| `SGLANG_SM120_GDN_QKVZBA_VIEWS` | on | for batch <= 4, q/k/v/z/b/a are views into the fused projection output | upstream Triton split kernel | `python/sglang/kernels/ops/attention/triton_gdn_fused_proj.py:298` |
+| `SGLANG_SM120_HC_MIX_CUDA` | on | CUDA HyperConnection mix kernel; also gates `HC_CN_MIX_FUSE` | Triton HyperConnection mix | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:14` |
+| `SGLANG_SM120_HC_CN_MIX_FUSE` | on | combine-norm fused with the next mix | separate launches | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:15` |
+| `SGLANG_SM120_HC_COMBINE_NORM` | on | fused HyperConnection combine + apply + norm | upstream combine and norm | `python/sglang/kernels/ops/elementwise/hc_combine_apply_norm.py:18` |
+| `SGLANG_SM120_PLE_POST_FUSE` | on | fused PLE post-processing (Qwen4 per-layer embedding) | upstream PLE post path | `python/sglang/kernels/ops/elementwise/qwen4_ple_post_sm120.py:13` |
+| `SGLANG_SM120_FUSED_FP8_KV_STORE` | on | FP8 quantization fused with the paged KV-cache scatter | quantize, then store | `python/sglang/kernels/ops/elementwise/kvcache_fp8_store.py:18` |
+| `SGLANG_SM120_QSA_SPARSE_GQA_DECODE` | on | SM120 QSA sparse GQA decode kernel | upstream QSA sparse attention | `python/sglang/kernels/ops/attention/qsa_sparse_gqa_decode_sm120.py:13` |
+| `SGLANG_SM120_QSA_COMPACT_KV` | on | compact KV gather for QSA | upstream gather | `python/sglang/kernels/ops/attention/qsa_compact_kv_sm120.py:18` |
+| `SGLANG_SM120_QSA_GRAPH_METADATA` | on | QSA forward metadata built inside the CUDA graph at batch size 1 | metadata built on the host before replay | `python/sglang/srt/layers/attention/qwen_sparse_attn_backend.py:1190`, `:2473` |
+| `SGLANG_SM120_QSA_HI_PRI_STREAM` | on | QSA indexer runs on a high-priority stream when it overlaps the main chain | the model's ordinary alternate stream | `python/sglang/srt/models/qwen4_exp.py:2053` |
+| `SGLANG_SM120_QSA_OVERLAP_KV_STORE` | on | K/V store issued on the main stream while the indexer runs (decode, verify) | KV stored inside attention | `python/sglang/srt/models/qwen4_exp.py:2078` |
+| `SGLANG_SM120_FAST_TOPK_SPLITK` | on | split-K radix top-k for long rows (QSA index selection) | single-pass top-k | `python/sglang/kernels/ops/elementwise/fast_topk.py:11` |
+| `SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING` | on | MTP draft-extend runs only the last accepted token per request (TP1, one MTP layer); changes draft proposals, not the verified target output | draft-extend over all draft positions | `python/sglang/srt/models/qwen4_exp_mtp.py:307` |
+
+## Tuning values (integers)
+
+Kernel parameters, not switches. Only the defaults were measured.
+
+| Variable | Default | Meaning | Read at |
+|---|---|---|---|
+| `SGLANG_SM120_FAST_TOPK_SPLITS` | 24 | number of split-K partitions | `python/sglang/kernels/ops/elementwise/fast_topk.py:12` |
+| `SGLANG_SM120_FAST_TOPK_MIN_COLS` | 4096 | split-K is used for rows at least this long | `python/sglang/kernels/ops/elementwise/fast_topk.py:13` |
+| `SGLANG_SM120_FAST_TOPK_MAX_BATCH` | 16 | split-K is used up to this batch size | `python/sglang/kernels/ops/elementwise/fast_topk.py:14` |
+| `SGLANG_SM120_FUSED_CONV_GDN_VTILES` | 4 | V tiles per block in the fused Conv1D + GDN kernel | `python/sglang/kernels/ops/mamba/fused_conv1d_gdn_decode_sm120.py:15` |
+| `SGLANG_SM120_HC_MIX_CN_MODE` | 17 | HyperConnection combine-norm kernel variant | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:20` |
+| `SGLANG_SM120_HC_CN_MAX_M` | 1 | largest M for the fused combine-norm path | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:21` |
+| `SGLANG_SM120_HC_MIX_MULTI_MODE` | 44 | HyperConnection multi-token mix kernel variant | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:22` |
+| `SGLANG_SM120_MOE_COLAUNCH_MAX_M` | 1 | largest M for the co-launched MoE path | `python/sglang/srt/models/qwen2_moe.py:726` |
+| `SGLANG_SM120_MOE_COLAUNCH_TKT` | 5 | co-launch trigger point (K tiles) | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:14` |
+| `SGLANG_SM120_MOE_COLAUNCH_W2D` | 3 | co-launch W2 pipeline depth | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:15` |
+| `SGLANG_SM120_MOE_COLAUNCH_HCTRIG` | 8 | co-launch HyperConnection trigger point | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:16` |
+
+## NVMe PLE reader (`tools/ple_nvme/ssd_stream`)
+
+| Variable | Default | Values and effect | Read at |
+|---|---|---|---|
+| `SGLANG_SSD_STREAM_RAM_TABLE` | `auto` | `1`: copy the 47.68 GiB PLE table into host RAM during startup and gather rows from RAM. `0`: stream rows from NVMe. `auto` or unset: RAM when available memory (the smaller of `/proc/meminfo` MemAvailable and the headroom under any cgroup v2 `memory.max`/`memory.high`) is at least the table size plus 8 GiB, NVMe otherwise; one log line states the choice and the numbers. Any other value stops startup. Measured cost of NVMe streaming: 0–5 % decode speed. At `0ae003570` the default was on. | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/config.py:315` (used at `backend.py:201`, `qwen4.py:91`) |
+| `SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES` | on | advise transparent huge pages for the RAM table | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:202` |
+| `SGLANG_SSD_STREAM_STAGING_SPIN_POLL` | automatic | spin on the row-ID copy event before blocking; unset: on when the RAM table is on | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:203` |
+| `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP` | off | opt-in: PLE row staging overlaps CUDA-graph replay through a host-mapped signal and a worker thread | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:212` |
+| `SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL` | on | graph stream waits on a host-mapped ready signal instead of an event | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/qwen4.py:82` |
+| `SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH` | automatic | prefetch the PLE rows of the first two verify tokens before the draft graph; unset: on when the RAM table is off | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/qwen4.py:89` |
+| `SGLANG_SSD_STREAM_LOG_EVERY` | 0 | log reader telemetry every N gathers (0 = never) | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:257` |
+
+## Related variables this fork relies on but did not add
+
+- `PENNY_PLE_BACKEND=nvme` (upstream launcher variable) selects the NVMe reader.
+  This fork stops startup if it is set and the `ssd_stream` plugin did not load
+  (`python/sglang/srt/plugins/__init__.py`).
+- `SGLANG_SM120_ONLINE_MXFP8` (upstream) enables the online FP8 path the
+  `MXFP8_GEMV` switches build on; the measured launch sets it to `true`.
+- `FLASHINFER_GDN_WY_STRIDED_QKV` is set to `1` with `setdefault` when
+  `gdn_flashinfer.py` is imported (`python/sglang/srt/layers/attention/linear/kernels/gdn_flashinfer.py:17`).

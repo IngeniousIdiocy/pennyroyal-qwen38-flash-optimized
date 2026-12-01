@@ -2,7 +2,6 @@
 
 import copy
 import functools
-import os
 import logging
 from contextlib import ExitStack
 from typing import Optional
@@ -305,7 +304,7 @@ class Qwen4ExpForCausalLMMTP(Qwen3_5ForCausalLMMTP):
             prune_idx = None
             prune_bs = 0
             if (
-                os.environ.get("SGLANG_SM120_MTP_PRUNE_DRAFT_EXTEND", "1") != "0"
+                envs.SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING.get()
                 and forward_batch.forward_mode.is_draft_extend_v2()
                 and len(self.model.layers) == 1
                 and get_parallel().attn_tp_size == 1

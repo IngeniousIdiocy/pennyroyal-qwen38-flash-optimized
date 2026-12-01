@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Optional, Union
 
 import torch
@@ -11,15 +10,12 @@ from sglang.kernels.jit.utils import (
     load_jit,
     make_cpp_args,
 )
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi.module import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_FUSED_FP8_KV_STORE", "1").lower() not in (
-    "0",
-    "false",
-    "off",
-)
+_ENABLED = envs.SGLANG_SM120_FUSED_FP8_KV_STORE.get()
 _DUMMY_SCALE_CACHE: dict[int, torch.Tensor] = {}
 
 ScaleType = Optional[Union[float, int, torch.Tensor]]

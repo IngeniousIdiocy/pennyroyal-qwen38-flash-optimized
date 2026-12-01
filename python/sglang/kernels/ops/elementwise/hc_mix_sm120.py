@@ -1,29 +1,25 @@
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import torch
 
 from sglang.kernels.jit.utils import is_arch_support_pdl, load_jit, make_cpp_args
+from sglang.srt.environ import envs
 
 if TYPE_CHECKING:
     from tvm_ffi import Module
 
-_ENABLED = os.environ.get("SGLANG_SM120_HC_MIX_CUDA", "1").lower() not in ("0", "false", "off")
-_CN_MIX_FUSE_ENABLED = os.environ.get("SGLANG_SM120_HC_CN_MIX_FUSE", "1").lower() not in (
-    "0",
-    "false",
-    "off",
-)
+_ENABLED = envs.SGLANG_SM120_HC_MIX_CUDA.get()
+_CN_MIX_FUSE_ENABLED = envs.SGLANG_SM120_HC_CN_MIX_FUSE.get()
 _T_BUF_CACHE: dict[tuple[int, int], torch.Tensor] = {}
 _SPLITK_PARTIALS_CACHE: dict[tuple[int, int], torch.Tensor] = {}
 _SPLITK_DONE_CACHE: dict[int, torch.Tensor] = {}
 _BARRIER_CACHE: dict[int, torch.Tensor] = {}
-_CN_MODE = int(os.environ.get("SGLANG_SM120_HC_MIX_CN_MODE", "17"))
-_CN_MAX_M = int(os.environ.get("SGLANG_SM120_HC_CN_MAX_M", "1"))
-_MULTI_MODE = int(os.environ.get("SGLANG_SM120_HC_MIX_MULTI_MODE", "44"))
+_CN_MODE = envs.SGLANG_SM120_HC_MIX_CN_MODE.get()
+_CN_MAX_M = envs.SGLANG_SM120_HC_CN_MAX_M.get()
+_MULTI_MODE = envs.SGLANG_SM120_HC_MIX_MULTI_MODE.get()
 
 
 def _get_barrier_buf(device: torch.device) -> torch.Tensor:
