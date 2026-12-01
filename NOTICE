@@ -1,0 +1,31 @@
+pennyroyal-qwen38-flash-optimized
+Copyright 2026 the pennyroyal-qwen38-flash-optimized contributors
+
+This is a modified distribution of Penny Royal v3.1.7
+(https://github.com/jpezzulli/sglang-rtxpro6000, tag pennyroyal-v3.1.7,
+commit ed41c9dd0f), which is itself derived from SGLang
+(https://github.com/sgl-project/sglang). Both are licensed under the Apache
+License, Version 2.0; see LICENSE. The files this distribution adds or
+changes relative to Penny Royal v3.1.7 are listed in MODIFICATIONS.md.
+
+Third-party work included or built on:
+
+- SGLang, Copyright the SGLang contributors, Apache License 2.0.
+- Penny Royal, the SGLang distribution for RTX PRO 6000 Blackwell, Apache
+  License 2.0.
+- sglang-ssd-stream (tools/ple_nvme/ssd_stream), Copyright 2026 Garner
+  McCloud, Apache License 2.0, as modified by Penny Royal and by this
+  distribution; see tools/ple_nvme/ssd_stream/NOTICE.
+- The Marlin mixed-precision weight layout (IST Austria DAS Lab, Apache
+  License 2.0, as carried in vLLM and SGLang). The SM120 Marlin-layout GEMV
+  kernels in this distribution read that layout; they are new code.
+- python/sglang/kernels/jit/csrc/elementwise/fast_topk.cuh is adapted from
+  SGLang's sgl-kernel topk.cu, itself adapted from TileLang's topk_selector
+  (MIT License).
+- FlashInfer (Apache License 2.0), installed from the pinned release and
+  patched by Penny Royal's scripts/pennyroyal/flashinfer/install.py with the
+  patches in scripts/pennyroyal/flashinfer/patches/.
+
+Model weights are not part of this distribution. The checkpoint used for the
+published measurements, RadixArk/Qwen3.8-Flash-Next-NVFP4, is distributed under
+its own license on Hugging Face.

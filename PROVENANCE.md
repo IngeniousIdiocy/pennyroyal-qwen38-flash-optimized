@@ -1,5 +1,14 @@
 # SGLang RTX PRO 6000 source provenance
 
+## This fork (pennyroyal-qwen38-flash-optimized)
+
+This repository starts from Penny Royal v3.1.7 (tag `pennyroyal-v3.1.7`,
+commit `ed41c9dd0f`) and adds SM120 decode kernels, their integration, and an
+NVMe PLE reader with an optional host-RAM table. Every added or changed file
+is listed in [MODIFICATIONS.md](MODIFICATIONS.md); attribution is in
+[NOTICE](NOTICE). The rest of this document is Penny Royal's provenance record
+and describes the upstream releases, not this fork.
+
 ## Source identity
 
 | Item | Value |
