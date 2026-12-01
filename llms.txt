@@ -2,7 +2,18 @@
 
 > SGLang-derived runtime for long-context local agents on one or two NVIDIA RTX PRO 6000 Blackwell GPUs: Flash-Next NVFP4 with native NEXTN MTP and FR-Spec — with optional DFlash2 on a separate draft model — or Qwen3.8-27B FP8 with DFlash2.
 
-Canonical repository: https://github.com/jpezzulli/sglang-rtxpro6000
+This repository (https://github.com/IngeniousIdiocy/pennyroyal-qwen38-flash-optimized)
+is an unofficial fork of Penny Royal v3.1.7 that adds SM120 decode, MoE and
+sparse-attention kernels for Qwen3.8-Flash-Next on one RTX PRO 6000. It is not
+affiliated with or endorsed by Penny Royal. For this fork, read README.md,
+QUICKSTART.md and SM120-SWITCHES.md in this repository first: it is a native
+build only (the container image named below runs stock Penny Royal), it is
+measured with fixed W4 speculation at 262,144-token context, and HiCache/NIXL,
+524K context, TP2, DFlash2 and the 27B profile have not been tested with its
+kernels. Everything below this paragraph describes upstream Penny Royal and its
+defaults, not this fork.
+
+Upstream canonical repository: https://github.com/jpezzulli/sglang-rtxpro6000
 Display name: Penny Royal. CLI, API model name, paths and package identifiers
 keep the existing `pennyroyal` spelling.
 

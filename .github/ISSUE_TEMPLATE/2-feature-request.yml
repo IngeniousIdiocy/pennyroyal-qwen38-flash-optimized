@@ -1,12 +1,12 @@
 name: 🚀 Feature request
-description: Suggest an improvement to Pennyroyal.
+description: Suggest an improvement to this fork.
 title: "[Feature] "
 
 body:
 - type: markdown
   attributes:
     value: |
-      Have an idea for Pennyroyal? Tell us what you want to do and how the change
+      Have an idea for this fork? Tell us what you want to do and how the change
       would help. Questions and field reports are welcome here too.
 - type: checkboxes
   attributes:
