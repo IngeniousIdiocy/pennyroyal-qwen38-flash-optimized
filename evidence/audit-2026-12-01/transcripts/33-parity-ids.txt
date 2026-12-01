@@ -1,0 +1,14 @@
+short_1k cand [320, 256, 471, 2336, 369, 264, 220, 17] 256 ref_ids_eq True
+short_1k gold [320, 21780, 279, 5646, 440, 264, 13698, 95322] 256 ref_ids_eq True
+short_1k receipt_opt [320, 256, 471, 2336, 369, 264, 220, 17] 256 ref_ids_eq True
+  receipt_opt vs gold exact 3  cand vs receipt_opt exact 13
+mid_8k cand [1628, 682, 2380, 2056, 50, 481, 8874, 11] 256 ref_ids_eq True
+mid_8k gold [320, 21780, 279, 5646, 440, 264, 7143, 38832] 256 ref_ids_eq True
+mid_8k receipt_opt [1628, 682, 2380, 2056, 50, 481, 8874, 11] 256 ref_ids_eq True
+  receipt_opt vs gold exact 10  cand vs receipt_opt exact 66
+long_48k cand [320, 4523, 804, 413, 874, 6784, 2691, 9714] 256 ref_ids_eq True
+long_48k gold [1479, 709, 682, 2380, 2056, 50, 481, 8874] 256 ref_ids_eq True
+long_48k receipt_opt [1479, 709, 682, 2380, 2056, 50, 481, 8874] 256 ref_ids_eq True
+  receipt_opt vs gold exact 255  cand vs receipt_opt exact 3
+receipt golden_diff: {"short_1k": {"first_diff_idx": 10, "exact_id_match": 15, "total": 256, "prefix_lp_diff": {"n": 10, "nll_a": 0.61494, "nll_b": 0.43326, "nll_delta": 0.18167, "mean": 0.20362, "p50": 0.05844, "p95": 0.82117, "p99": 0.82117, "max": 0.82117}, "cand_acc": 2.535, "gold_acc": 2.246}, "mid_8k": {"first_diff_idx": 0, "exact_id_match": 4, "total": 256, "prefix_lp_diff": {"n": 1, "nll_a": 0.69791, "nll_b": 0.20842, "nll_delta": 0.48949, "mean": 0.48949, "p50": 0.48949, "p95": 0.48949, "p99": 0.48949, "max": 0.48949}, "cand_acc": 3.765, "gold_acc": 3.122}, "long_48k": {"first_diff_idx": 0, "exact_id_matc
+gold label/time stock_penny317 2026-11-30T17:23:13Z <stock-v3.1.7-checkout>

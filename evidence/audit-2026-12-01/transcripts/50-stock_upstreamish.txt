@@ -1,0 +1,62 @@
+READY
+[2026-12-01 15:26:08] SSD Stream enabled: backing=<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe/ple/layer-0.bin sha256=b070f9644adf93794d8a1030584ab705809387e64396a9327a68fa3a3a6666b3 size=47.68 GiB staging_slots=2 staging_per_slot=16.00 MiB capacity=104857 rows page_pool=32.00 MiB regist
+[2026-12-01 15:28:21] Load weight end. elapsed=127.43 s, type=Qwen4ExpForConditionalGeneration, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=21.49 GB, mem usage=71.28 GB.
+[2026-12-01 15:30:23] Load weight end. elapsed=114.22 s, type=Qwen4ExpForCausalLMMTP, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=17.77 GB, mem usage=3.74 GB.
+[2026-12-01 15:30:23] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 1101312, K size: 6.30 GB, V size: 6.30 GB
+[2026-12-01 15:30:23] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 1101312, K size: 0.53 GB, V size: 0.53 GB
+[2026-12-01 15:30:54] Built adaptive runtime state steps=3: elapsed=4.96s, mem=0.25GB
+[2026-12-01 15:30:54] max_total_num_tokens=1101312, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=4, context_len=262144, available_gpu_mem=2.94 GB
+[2026-12-01 15:30:55] Engine startup timings (s): load_weight=241.66, kv_cache_allocation=0.82, scheduler_e2e=277.92, cuda_graph={prefill=0.00, decode=0.00, target_verify=4.88, draft_prefill=0.00, draft_decode=2.73, draft_extend=1.29}, tokenizer_e2e=283.68
+active
+== greedy start 1796157100
+== greedy end 1796157195 rc=0
+{
+ "code": {
+  "n": 6,
+  "median_tps": 360.6,
+  "min_tps": 340.83,
+  "max_tps": 385.21,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 14.86,
+  "min_ms_round": 14.413,
+  "max_ms_round": 16.262,
+  "median_accept": 5.415
+ },
+ "prose": {
+  "n": 6,
+  "median_tps": 161.7,
+  "min_tps": 150.03,
+  "max_tps": 174.04,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 14.399,
+  "min_ms_round": 13.803,
+  "max_ms_round": 14.949,
+  "median_accept": 2.33
+ }
+}
+== sampled start 1796157195
+== sampled end 1796157299 rc=0
+{
+ "code": {
+  "n": 6,
+  "median_tps": 327.3,
+  "min_tps": 299.88,
+  "max_tps": 357.81,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 14.903,
+  "min_ms_round": 14.519,
+  "max_ms_round": 15.24,
+  "median_accept": 4.881
+ },
+ "prose": {
+  "n": 6,
+  "median_tps": 142.2,
+  "min_tps": 137.32,
+  "max_tps": 145.02,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 14.692,
+  "min_ms_round": 14.577,
+  "max_ms_round": 14.787,
+  "median_accept": 2.087
+ }
+}

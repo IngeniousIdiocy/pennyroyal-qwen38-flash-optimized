@@ -1,0 +1,63 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+{"kind": "code", "mode": "sampled", "prompt_tokens": 68, "completion_tokens": 1500, "ttft_s": 0.6968, "gen_s": 3.7268, "events": 452, "post_first_tps": 402.22, "wall_tps": 339.08, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 451, "accept_len": 3.326, "ms_per_round": 8.264, "prompt_idx": 0, "rep": 0}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 68, "completion_tokens": 1500, "ttft_s": 0.2392, "gen_s": 3.9618, "events": 460, "post_first_tps": 378.36, "wall_tps": 357.05, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 459, "accept_len": 3.268, "ms_per_round": 8.631, "prompt_idx": 0, "rep": 1}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 68, "completion_tokens": 1500, "ttft_s": 0.4567, "gen_s": 3.8832, "events": 453, "post_first_tps": 386.02, "wall_tps": 345.63, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 452, "accept_len": 3.319, "ms_per_round": 8.591, "prompt_idx": 0, "rep": 2}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 65, "completion_tokens": 1500, "ttft_s": 0.2887, "gen_s": 3.6797, "events": 419, "post_first_tps": 407.37, "wall_tps": 377.98, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 418, "accept_len": 3.589, "ms_per_round": 8.803, "prompt_idx": 1, "rep": 0}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 65, "completion_tokens": 1500, "ttft_s": 0.4535, "gen_s": 3.624, "events": 414, "post_first_tps": 413.64, "wall_tps": 367.87, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 413, "accept_len": 3.632, "ms_per_round": 8.775, "prompt_idx": 1, "rep": 1}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 65, "completion_tokens": 1500, "ttft_s": 0.1665, "gen_s": 3.6842, "events": 433, "post_first_tps": 406.87, "wall_tps": 389.54, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 432, "accept_len": 3.472, "ms_per_round": 8.528, "prompt_idx": 1, "rep": 2}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 58, "completion_tokens": 1357, "ttft_s": 0.3232, "gen_s": 3.3651, "events": 412, "post_first_tps": 402.96, "wall_tps": 367.92, "finish": {"type": "stop", "matched": 248046}, "spec_verify_ct": 411, "accept_len": 3.302, "ms_per_round": 8.188, "prompt_idx": 2, "rep": 0}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 58, "completion_tokens": 1500, "ttft_s": 0.1525, "gen_s": 3.5979, "events": 441, "post_first_tps": 416.63, "wall_tps": 399.96, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 440, "accept_len": 3.409, "ms_per_round": 8.177, "prompt_idx": 2, "rep": 1}
+{"kind": "code", "mode": "sampled", "prompt_tokens": 58, "completion_tokens": 1500, "ttft_s": 0.8189, "gen_s": 3.6013, "events": 451, "post_first_tps": 416.24, "wall_tps": 339.35, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 450, "accept_len": 3.333, "ms_per_round": 8.003, "prompt_idx": 2, "rep": 2}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 130, "completion_tokens": 1500, "ttft_s": 0.3429, "gen_s": 6.3036, "events": 720, "post_first_tps": 237.8, "wall_tps": 225.68, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 719, "accept_len": 2.086, "ms_per_round": 8.767, "prompt_idx": 0, "rep": 0}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 130, "completion_tokens": 1500, "ttft_s": 0.1512, "gen_s": 6.2058, "events": 710, "post_first_tps": 241.55, "wall_tps": 235.96, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 709, "accept_len": 2.116, "ms_per_round": 8.753, "prompt_idx": 0, "rep": 1}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 130, "completion_tokens": 1500, "ttft_s": 0.8208, "gen_s": 6.14, "events": 708, "post_first_tps": 244.14, "wall_tps": 215.49, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 707, "accept_len": 2.122, "ms_per_round": 8.685, "prompt_idx": 0, "rep": 2}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 110, "completion_tokens": 1500, "ttft_s": 0.4162, "gen_s": 4.459, "events": 548, "post_first_tps": 336.17, "wall_tps": 307.67, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 547, "accept_len": 2.742, "ms_per_round": 8.152, "prompt_idx": 1, "rep": 0}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 110, "completion_tokens": 1500, "ttft_s": 0.8985, "gen_s": 3.822, "events": 475, "post_first_tps": 392.2, "wall_tps": 317.76, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 474, "accept_len": 3.165, "ms_per_round": 8.063, "prompt_idx": 1, "rep": 1}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 110, "completion_tokens": 1500, "ttft_s": 0.4099, "gen_s": 4.3843, "events": 507, "post_first_tps": 341.9, "wall_tps": 312.88, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 506, "accept_len": 2.964, "ms_per_round": 8.665, "prompt_idx": 1, "rep": 2}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 114, "completion_tokens": 1500, "ttft_s": 0.7739, "gen_s": 5.9845, "events": 695, "post_first_tps": 250.48, "wall_tps": 221.95, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 694, "accept_len": 2.161, "ms_per_round": 8.623, "prompt_idx": 2, "rep": 0}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 114, "completion_tokens": 1500, "ttft_s": 0.7505, "gen_s": 5.584, "events": 659, "post_first_tps": 268.45, "wall_tps": 236.8, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 658, "accept_len": 2.28, "ms_per_round": 8.486, "prompt_idx": 2, "rep": 1}
+{"kind": "reasoning", "mode": "sampled", "prompt_tokens": 114, "completion_tokens": 1500, "ttft_s": 0.3133, "gen_s": 5.7884, "events": 677, "post_first_tps": 258.96, "wall_tps": 245.83, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 676, "accept_len": 2.219, "ms_per_round": 8.563, "prompt_idx": 2, "rep": 2}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 64, "completion_tokens": 1500, "ttft_s": 0.1308, "gen_s": 6.0211, "events": 734, "post_first_tps": 248.96, "wall_tps": 243.82, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 733, "accept_len": 2.046, "ms_per_round": 8.214, "prompt_idx": 0, "rep": 0}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 64, "completion_tokens": 1500, "ttft_s": 0.1844, "gen_s": 6.2025, "events": 743, "post_first_tps": 241.68, "wall_tps": 234.85, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 742, "accept_len": 2.022, "ms_per_round": 8.359, "prompt_idx": 0, "rep": 1}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 64, "completion_tokens": 1500, "ttft_s": 0.1072, "gen_s": 6.2962, "events": 741, "post_first_tps": 238.08, "wall_tps": 234.25, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 740, "accept_len": 2.027, "ms_per_round": 8.508, "prompt_idx": 0, "rep": 2}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 56, "completion_tokens": 1500, "ttft_s": 0.4177, "gen_s": 6.391, "events": 728, "post_first_tps": 234.55, "wall_tps": 220.31, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 727, "accept_len": 2.063, "ms_per_round": 8.791, "prompt_idx": 1, "rep": 0}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 56, "completion_tokens": 1406, "ttft_s": 0.2081, "gen_s": 5.8749, "events": 700, "post_first_tps": 239.15, "wall_tps": 231.13, "finish": {"type": "stop", "matched": 248046}, "spec_verify_ct": 699, "accept_len": 2.011, "ms_per_round": 8.405, "prompt_idx": 1, "rep": 1}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 56, "completion_tokens": 1450, "ttft_s": 0.4053, "gen_s": 5.7542, "events": 722, "post_first_tps": 251.82, "wall_tps": 235.41, "finish": {"type": "stop", "matched": 248046}, "spec_verify_ct": 721, "accept_len": 2.011, "ms_per_round": 7.981, "prompt_idx": 1, "rep": 2}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 57, "completion_tokens": 1500, "ttft_s": 0.3127, "gen_s": 6.2576, "events": 740, "post_first_tps": 239.55, "wall_tps": 228.3, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 739, "accept_len": 2.03, "ms_per_round": 8.468, "prompt_idx": 2, "rep": 0}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 57, "completion_tokens": 1500, "ttft_s": 0.1543, "gen_s": 6.2703, "events": 743, "post_first_tps": 239.06, "wall_tps": 233.48, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 742, "accept_len": 2.022, "ms_per_round": 8.451, "prompt_idx": 2, "rep": 1}
+{"kind": "prose", "mode": "sampled", "prompt_tokens": 57, "completion_tokens": 1500, "ttft_s": 0.4579, "gen_s": 6.4212, "events": 738, "post_first_tps": 233.45, "wall_tps": 218.05, "finish": {"type": "length", "length": 1500}, "spec_verify_ct": 737, "accept_len": 2.035, "ms_per_round": 8.713, "prompt_idx": 2, "rep": 2}
+{
+ "code": {
+  "n": 9,
+  "median_tps": 406.9,
+  "min_tps": 378.36,
+  "max_tps": 416.63,
+  "median_completion_tokens": 1500,
+  "median_ms_round": 8.528,
+  "min_ms_round": 8.003,
+  "max_ms_round": 8.803,
+  "median_accept": 3.333
+ },
+ "reasoning": {
+  "n": 9,
+  "median_tps": 259.0,
+  "min_tps": 237.8,
+  "max_tps": 392.2,
+  "median_completion_tokens": 1500,
+  "median_ms_round": 8.623,
+  "min_ms_round": 8.063,
+  "max_ms_round": 8.767,
+  "median_accept": 2.219
+ },
+ "prose": {
+  "n": 9,
+  "median_tps": 239.2,
+  "min_tps": 233.45,
+  "max_tps": 251.82,
+  "median_completion_tokens": 1500,
+  "median_ms_round": 8.451,
+  "min_ms_round": 7.981,
+  "max_ms_round": 8.791,
+  "median_accept": 2.027
+ }
+}

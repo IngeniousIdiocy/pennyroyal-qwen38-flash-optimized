@@ -1,0 +1,20 @@
+DIED
+[2026-12-01 15:17:58] nvidia-smi not found. Ensure NVIDIA drivers are installed and accessible. Falling back to torch.cuda.mem_get_info(). Reported total GPU memory per device (MiB): [97859], using min: 97859 MiB.
+[2026-12-01 15:17:58] server_args={'model_path': '<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe', 'tokenizer_path': '<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe', 'tokenizer_mode': 'auto', 'tokenizer_backend': 'huggingface', 'tokenizer_worker_num
+[2026-12-01 15:20:36] Load weight end. elapsed=141.45 s, type=Qwen4ExpForConditionalGeneration, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=22.04 GB, mem usage=70.73 GB.
+[2026-12-01 15:22:30] Load weight end. elapsed=109.50 s, type=Qwen4ExpForCausalLMMTP, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=14.91 GB, mem usage=7.09 GB.
+[2026-12-01 15:22:31] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 884672, K size: 5.06 GB, V size: 5.06 GB
+[2026-12-01 15:22:33] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 884672, K size: 0.42 GB, V size: 0.42 GB
+[2026-12-01 15:22:34] SSD Stream RAM table: deferred load begin (47.68 GiB, hugepage=True) [MemAvail=56.69GiB Anon=4.57GiB AnonHuge=0.00GiB Cached=56.72GiB VmHWM=7.36GiB]
+Dec 01 15:16:12 <host> systemd[1]: Stopped audit-srv.service - /bin/bash -c "<audit-dir>/scripts/launch_server.sh opt_noram <repo> <repo>/.venv SGLANG_SSD_STREAM_RAM_TABLE=0 > <audit-dir>/logs/server_opt_noram.log 2>&1".
+Dec 01 15:16:12 <host> systemd[1]: audit-srv.service: Consumed 12min 47.245s CPU time, 58.1G memory peak, 0B memory swap peak.
+Dec 01 15:17:20 <host> systemd[1]: Started audit-srv.service - /bin/bash -c "<audit-dir>/scripts/launch_server.sh opt_default_cap44 <repo> <repo>/.venv -SGLANG_SSD_STREAM_RAM_TABLE -SGLANG_SSD_STREAM_RAM_HUGEPAGE -SGLANG_SSD_STREAM_SPIN_POLL > <audit-dir>/logs/server_opt_default_cap44.log 2>&1".
+Dec 01 15:22:58 <host> systemd[1]: audit-srv.service: A process of this unit has been killed by the OOM killer.
+Dec 01 15:23:00 <host> systemd[1]: audit-srv.service: Failed with result 'oom-kill'.
+Dec 01 15:23:00 <host> systemd[1]: audit-srv.service: Consumed 6min 19.310s CPU time.
+Dec 01 15:22:58 <host> kernel: sglang::schedul invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0
+Dec 01 15:22:58 <host> kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,oom_memcg=/system.slice/audit-srv.service,task_memcg=/system.slice/audit-srv.service,task=sglang::schedul,pid=306731,uid=1000
+Dec 01 15:22:58 <host> kernel: Memory cgroup out of memory: Killed process 306731 (sglang::schedul) total-vm:206455580kB, anon-rss:43418688kB, file-rss:550972kB, shmem-rss:229376kB, UID:1000 pgtables:89508kB oom_score_adj:0
+1796156594.952,0,27.42,28.70,187,405,471,0x0000000000000400,,,,61.04,15.39
+1796156596.066,0,26.83,28.70,180,405,471,0x0000000000000400,,,,61.17,15.39
+1796156597.176,0,27.35,28.70,180,405,471,0x0000000000000400,,,,61.11,15.39

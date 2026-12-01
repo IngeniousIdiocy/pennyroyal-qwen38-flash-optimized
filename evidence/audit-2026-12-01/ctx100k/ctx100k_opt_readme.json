@@ -1,0 +1,528 @@
+{
+ "haystacks": [
+  {
+   "seed": 11,
+   "needles": [
+    {
+     "depth": 0.05,
+     "code": "OBSIDIAN-RAVEN-8629",
+     "label": "vault A67"
+    },
+    {
+     "depth": 0.15,
+     "code": "QUARRY-SEXTANT-4111",
+     "label": "vault B33"
+    },
+    {
+     "depth": 0.25,
+     "code": "QUARRY-PERIDOT-4050",
+     "label": "vault C22"
+    },
+    {
+     "depth": 0.35,
+     "code": "OBSIDIAN-JUNIPER-3323",
+     "label": "vault D21"
+    },
+    {
+     "depth": 0.45,
+     "code": "RAVEN-UMBRA-1686",
+     "label": "vault E86"
+    },
+    {
+     "depth": 0.55,
+     "code": "MERIDIAN-OBSIDIAN-3580",
+     "label": "vault F89"
+    },
+    {
+     "depth": 0.65,
+     "code": "AMBER-QUARRY-2034",
+     "label": "vault G17"
+    },
+    {
+     "depth": 0.75,
+     "code": "BASALT-GRANITE-4963",
+     "label": "vault H86"
+    },
+    {
+     "depth": 0.85,
+     "code": "AMBER-OBSIDIAN-6345",
+     "label": "vault I66"
+    },
+    {
+     "depth": 0.95,
+     "code": "SEXTANT-GRANITE-9505",
+     "label": "vault J39"
+    }
+   ],
+   "prime": {
+    "prompt_tokens": 97878,
+    "cached_tokens": 0,
+    "completion_tokens": 1,
+    "ttft_s": 25.018,
+    "gen_s": null,
+    "post_first_tps": null,
+    "spec_verify_ct": null,
+    "ms_per_round": null,
+    "accept_len": null,
+    "prefill_tps": 3912.3
+   },
+   "needle_results": [
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 13,
+     "ttft_s": 1.97,
+     "gen_s": 0.034,
+     "post_first_tps": 351.28,
+     "spec_verify_ct": 4,
+     "ms_per_round": 8.54,
+     "accept_len": 3.25,
+     "text": "OBSIDIAN-RAVEN-8629",
+     "expected": "OBSIDIAN-RAVEN-8629",
+     "depth": 0.05,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 12,
+     "ttft_s": 0.531,
+     "gen_s": 0.031,
+     "post_first_tps": 350.3,
+     "spec_verify_ct": 4,
+     "ms_per_round": 7.85,
+     "accept_len": 3.0,
+     "text": "QUARRY-SEXTANT-4111",
+     "expected": "QUARRY-SEXTANT-4111",
+     "depth": 0.15,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 12,
+     "ttft_s": 0.496,
+     "gen_s": 0.032,
+     "post_first_tps": 341.97,
+     "spec_verify_ct": 4,
+     "ms_per_round": 8.042,
+     "accept_len": 3.0,
+     "text": "QUARRY-PERIDOT-4050",
+     "expected": "QUARRY-PERIDOT-4050",
+     "depth": 0.25,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 14,
+     "ttft_s": 0.372,
+     "gen_s": 0.071,
+     "post_first_tps": 183.31,
+     "spec_verify_ct": 4,
+     "ms_per_round": 17.73,
+     "accept_len": 3.5,
+     "text": "OBSIDIAN-JUNIPER-3323",
+     "expected": "OBSIDIAN-JUNIPER-3323",
+     "depth": 0.35,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 11,
+     "ttft_s": 0.226,
+     "gen_s": 0.024,
+     "post_first_tps": 423.63,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.869,
+     "accept_len": 3.667,
+     "text": "RAVEN-UMBRA-1686",
+     "expected": "RAVEN-UMBRA-1686",
+     "depth": 0.45,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 13,
+     "ttft_s": 0.365,
+     "gen_s": 0.032,
+     "post_first_tps": 376.54,
+     "spec_verify_ct": 4,
+     "ms_per_round": 7.967,
+     "accept_len": 3.25,
+     "text": "MERIDIAN-OBSIDIAN-3580",
+     "expected": "MERIDIAN-OBSIDIAN-3580",
+     "depth": 0.55,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 11,
+     "ttft_s": 0.494,
+     "gen_s": 0.023,
+     "post_first_tps": 430.97,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.734,
+     "accept_len": 3.667,
+     "text": "AMBER-QUARRY-2034",
+     "expected": "AMBER-QUARRY-2034",
+     "depth": 0.65,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 12,
+     "ttft_s": 0.454,
+     "gen_s": 0.024,
+     "post_first_tps": 461.75,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.941,
+     "accept_len": 4.0,
+     "text": "BASALT-GRANITE-4963",
+     "expected": "BASALT-GRANITE-4963",
+     "depth": 0.75,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 12,
+     "ttft_s": 0.274,
+     "gen_s": 0.024,
+     "post_first_tps": 465.63,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.875,
+     "accept_len": 4.0,
+     "text": "AMBER-OBSIDIAN-6345",
+     "expected": "AMBER-OBSIDIAN-6345",
+     "depth": 0.85,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 97890,
+     "cached_tokens": 97856,
+     "completion_tokens": 13,
+     "ttft_s": 0.328,
+     "gen_s": 0.032,
+     "post_first_tps": 379.5,
+     "spec_verify_ct": 4,
+     "ms_per_round": 7.905,
+     "accept_len": 3.25,
+     "text": "SEXTANT-GRANITE-9505",
+     "expected": "SEXTANT-GRANITE-9505",
+     "depth": 0.95,
+     "passed": true
+    }
+   ],
+   "recall": "10/10",
+   "code_decode": {
+    "runs": [
+     {
+      "prompt_tokens": 97903,
+      "cached_tokens": 97856,
+      "completion_tokens": 1024,
+      "ttft_s": 5.406,
+      "gen_s": 2.882,
+      "post_first_tps": 354.92,
+      "spec_verify_ct": 320,
+      "ms_per_round": 9.007,
+      "accept_len": 3.2
+     },
+     {
+      "prompt_tokens": 97903,
+      "cached_tokens": 97856,
+      "completion_tokens": 1024,
+      "ttft_s": 0.233,
+      "gen_s": 2.68,
+      "post_first_tps": 381.69,
+      "spec_verify_ct": 316,
+      "ms_per_round": 8.482,
+      "accept_len": 3.241
+     },
+     {
+      "prompt_tokens": 97903,
+      "cached_tokens": 97856,
+      "completion_tokens": 1024,
+      "ttft_s": 0.374,
+      "gen_s": 2.557,
+      "post_first_tps": 400.03,
+      "spec_verify_ct": 320,
+      "ms_per_round": 7.992,
+      "accept_len": 3.2
+     }
+    ],
+    "note": "first run includes suffix prefill; summary uses runs 2..n (cached)",
+    "median_tps_cached": 390.86,
+    "min": 381.69,
+    "max": 400.03,
+    "median_ms_round": 8.237
+   },
+   "prose_decode": {
+    "runs": [
+     {
+      "prompt_tokens": 97905,
+      "cached_tokens": 97856,
+      "completion_tokens": 1024,
+      "ttft_s": 0.727,
+      "gen_s": 3.847,
+      "post_first_tps": 265.89,
+      "spec_verify_ct": 482,
+      "ms_per_round": 7.982,
+      "accept_len": 2.124
+     },
+     {
+      "prompt_tokens": 97905,
+      "cached_tokens": 97856,
+      "completion_tokens": 1024,
+      "ttft_s": 0.293,
+      "gen_s": 3.798,
+      "post_first_tps": 269.38,
+      "spec_verify_ct": 463,
+      "ms_per_round": 8.202,
+      "accept_len": 2.212
+     },
+     {
+      "prompt_tokens": 97905,
+      "cached_tokens": 97856,
+      "completion_tokens": 1024,
+      "ttft_s": 0.345,
+      "gen_s": 4.034,
+      "post_first_tps": 253.58,
+      "spec_verify_ct": 476,
+      "ms_per_round": 8.475,
+      "accept_len": 2.151
+     }
+    ],
+    "note": "first run includes suffix prefill; summary uses runs 2..n (cached)",
+    "median_tps_cached": 261.48,
+    "min": 253.58,
+    "max": 269.38,
+    "median_ms_round": 8.3385
+   }
+  },
+  {
+   "seed": 23,
+   "needles": [
+    {
+     "depth": 0.05,
+     "code": "JUNIPER-CINDER-1279",
+     "label": "vault A85"
+    },
+    {
+     "depth": 0.15,
+     "code": "JUNIPER-NEBULA-7212",
+     "label": "vault B77"
+    },
+    {
+     "depth": 0.25,
+     "code": "LUMEN-EMBER-4145",
+     "label": "vault C44"
+    },
+    {
+     "depth": 0.35,
+     "code": "OBSIDIAN-AMBER-4621",
+     "label": "vault D89"
+    },
+    {
+     "depth": 0.45,
+     "code": "OBSIDIAN-AMBER-2735",
+     "label": "vault E20"
+    },
+    {
+     "depth": 0.55,
+     "code": "PERIDOT-NEBULA-1320",
+     "label": "vault F75"
+    },
+    {
+     "depth": 0.65,
+     "code": "UMBRA-NEBULA-6881",
+     "label": "vault G17"
+    },
+    {
+     "depth": 0.75,
+     "code": "GRANITE-BASALT-7047",
+     "label": "vault H94"
+    },
+    {
+     "depth": 0.85,
+     "code": "FJORD-TUNDRA-4539",
+     "label": "vault I56"
+    },
+    {
+     "depth": 0.95,
+     "code": "SEXTANT-LUMEN-5608",
+     "label": "vault J94"
+    }
+   ],
+   "prime": {
+    "prompt_tokens": 72682,
+    "cached_tokens": 0,
+    "completion_tokens": 1,
+    "ttft_s": 15.68,
+    "gen_s": null,
+    "post_first_tps": null,
+    "spec_verify_ct": null,
+    "ms_per_round": null,
+    "accept_len": null,
+    "prefill_tps": 4635.3
+   },
+   "needle_results": [
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 12,
+     "ttft_s": 0.443,
+     "gen_s": 0.024,
+     "post_first_tps": 468.07,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.834,
+     "accept_len": 4.0,
+     "text": "JUNIPER-CINDER-1279",
+     "expected": "JUNIPER-CINDER-1279",
+     "depth": 0.05,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 14,
+     "ttft_s": 0.602,
+     "gen_s": 0.032,
+     "post_first_tps": 410.14,
+     "spec_verify_ct": 4,
+     "ms_per_round": 7.924,
+     "accept_len": 3.5,
+     "text": "JUNIPER-NEBULA-7212",
+     "expected": "JUNIPER-NEBULA-7212",
+     "depth": 0.15,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 11,
+     "ttft_s": 0.581,
+     "gen_s": 0.024,
+     "post_first_tps": 423.01,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.88,
+     "accept_len": 3.667,
+     "text": "LUMEN-EMBER-4145",
+     "expected": "LUMEN-EMBER-4145",
+     "depth": 0.25,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 13,
+     "ttft_s": 0.531,
+     "gen_s": 0.024,
+     "post_first_tps": 507.34,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.884,
+     "accept_len": 4.333,
+     "text": "OBSIDIAN-AMBER-4621",
+     "expected": "OBSIDIAN-AMBER-4621",
+     "depth": 0.35,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 13,
+     "ttft_s": 0.523,
+     "gen_s": 0.032,
+     "post_first_tps": 369.65,
+     "spec_verify_ct": 4,
+     "ms_per_round": 8.116,
+     "accept_len": 3.25,
+     "text": "OBSIDIAN-AMBER-2735",
+     "expected": "OBSIDIAN-AMBER-2735",
+     "depth": 0.45,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 13,
+     "ttft_s": 0.341,
+     "gen_s": 0.024,
+     "post_first_tps": 506.83,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.892,
+     "accept_len": 4.333,
+     "text": "PERIDOT-NEBULA-1320",
+     "expected": "PERIDOT-NEBULA-1320",
+     "depth": 0.55,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 12,
+     "ttft_s": 0.196,
+     "gen_s": 0.024,
+     "post_first_tps": 459.18,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.985,
+     "accept_len": 4.0,
+     "text": "UMBRA-NEBULA-6881",
+     "expected": "UMBRA-NEBULA-6881",
+     "depth": 0.65,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 12,
+     "ttft_s": 0.336,
+     "gen_s": 0.024,
+     "post_first_tps": 456.88,
+     "spec_verify_ct": 3,
+     "ms_per_round": 8.025,
+     "accept_len": 4.0,
+     "text": "GRANITE-BASALT-7047",
+     "expected": "GRANITE-BASALT-7047",
+     "depth": 0.75,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 12,
+     "ttft_s": 0.288,
+     "gen_s": 0.031,
+     "post_first_tps": 352.72,
+     "spec_verify_ct": 4,
+     "ms_per_round": 7.797,
+     "accept_len": 3.0,
+     "text": "FJORD-TUNDRA-4539",
+     "expected": "FJORD-TUNDRA-4539",
+     "depth": 0.85,
+     "passed": true
+    },
+    {
+     "prompt_tokens": 72694,
+     "cached_tokens": 72640,
+     "completion_tokens": 12,
+     "ttft_s": 0.339,
+     "gen_s": 0.024,
+     "post_first_tps": 466.43,
+     "spec_verify_ct": 3,
+     "ms_per_round": 7.861,
+     "accept_len": 4.0,
+     "text": "SEXTANT-LUMEN-5608",
+     "expected": "SEXTANT-LUMEN-5608",
+     "depth": 0.95,
+     "passed": true
+    }
+   ],
+   "recall": "10/10"
+  }
+ ]
+}

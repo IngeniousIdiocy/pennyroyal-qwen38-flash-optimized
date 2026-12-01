@@ -1,0 +1,3 @@
+# The repository ignores *.log and *.csv; these are the audit's raw records.
+!*.log
+!*.csv

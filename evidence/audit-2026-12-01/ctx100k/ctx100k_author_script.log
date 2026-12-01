@@ -1,0 +1,19 @@
+[audit_author_script] Building ~100000-token prefix...
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+[audit_author_script] Built prefix: 100174 tokens (277,895 chars) in 2.2s
+[audit_author_script] Priming 100K Radix+Mamba cache (cold prefill ONCE)...
+[audit_author_script] PRIME: prompt=100189 cached=0 ttft=22.0281s (4548.2 tok/s prefill)
+[audit_author_script] NEEDLE early_10pct (10%): pass=True cached=100160/100207 (99.95%) ttft=0.897s out='ARCHIVE-BEACON-7391'
+[audit_author_script] NEEDLE mid_50pct   (50%): pass=True cached=100160/100207 (99.95%) ttft=0.336s out='COBALT-PRISM-4826'
+[audit_author_script] NEEDLE late_90pct  (90%): pass=True cached=100160/100208 (99.95%) ttft=0.5467s out='VORTEX-LANTERN-9154'
+[audit_author_script] code_100k 1/2: cached=100160/100237 (99.92%) ttft=0.3177s post_first=321.68 tok/s wall=268.59 tok/s acc=3.03
+[audit_author_script] code_100k 2/2: cached=100160/100237 (99.92%) ttft=0.5644s post_first=343.98 tok/s wall=249.76 tok/s acc=3.048
+[audit_author_script] prose_100k 1/2: cached=100160/100234 (99.93%) ttft=0.2218s post_first=300.88 tok/s wall=266.65 tok/s acc=2.695
+[audit_author_script] prose_100k 2/2: cached=100160/100234 (99.93%) ttft=0.2787s post_first=317.04 tok/s wall=270.83 tok/s acc=2.653
+
+=== 100K SUMMARY [audit_author_script] ===
+  Prefix tokens:       100189 (cold prefill 22.0281s = 4548.2 tok/s)
+  Needles (10/50/90%): True ([True, True, True])
+  Code @ 100K:         332.83 tok/s (ttft 0.441s)
+  Prose @ 100K:        308.96 tok/s (ttft 0.2502s)
+  Saved: <audit-dir>/results/ctx100k_author_script.json

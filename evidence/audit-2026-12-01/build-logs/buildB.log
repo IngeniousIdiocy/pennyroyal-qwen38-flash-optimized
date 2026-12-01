@@ -1,0 +1,136 @@
++ export PATH=$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
++ PATH=$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
++ cd <repo>
++ source .venv/bin/activate
+++ '[' -z '' ']'
+++ '[' -n x ']'
+++ SCRIPT_PATH=.venv/bin/activate
+++ '[' .venv/bin/activate = <audit-dir>/scripts/buildB.sh ']'
+++ deactivate nondestructive
+++ unset -f pydoc
+++ '[' -z '' ']'
+++ '[' -z '' ']'
+++ hash -r
+++ '[' -z '' ']'
+++ unset VIRTUAL_ENV
+++ unset VIRTUAL_ENV_PROMPT
+++ '[' '!' nondestructive = nondestructive ']'
+++ VIRTUAL_ENV=<repo>/.venv
+++ '[' linux-gnu = cygwin ']'
+++ '[' linux-gnu = msys ']'
+++ export VIRTUAL_ENV
+++ '[' -z '' ']'
+++ unset SCRIPT_PATH
+++ _OLD_VIRTUAL_PATH=$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+++ PATH=<repo>/.venv/bin:$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+++ export PATH
+++ '[' x '!=' x ']'
++++ basename <repo>/.venv
+++ VIRTUAL_ENV_PROMPT=.venv
+++ export VIRTUAL_ENV_PROMPT
+++ '[' -z '' ']'
+++ '[' -z '' ']'
+++ _OLD_VIRTUAL_PS1=
+++ PS1='(.venv) '
+++ export PS1
+++ alias pydoc
+++ true
+++ hash -r
++ source scripts/pennyroyal/build-env.sh
+++ : /usr/local/cuda
+++ : /usr/local/cuda/bin/nvcc
+++ : /usr/bin/gcc-15
+++ : /usr/bin/g++-15
+++ : /usr/bin/g++-15
+++ : '8.6 8.9 12.0+PTX'
+++ : 4
+++ : 4
+++ : 4
+++ : 4
+++ : 4
+++ : 1
+++ : 4
+++ export CUDA_HOME CUDACXX CC CXX CUDAHOSTCXX TORCH_CUDA_ARCH_LIST
+++ export PENNY_BUILD_JOBS MAX_JOBS CMAKE_BUILD_PARALLEL_LEVEL CARGO_BUILD_JOBS
+++ export FLASHINFER_NINJA_JOBS FLASHINFER_NVCC_THREADS TORCHINDUCTOR_COMPILE_THREADS
+++ date +%s
++ T0=1796150817
++ .venv/bin/python scripts/pennyroyal/flashinfer/install.py
+patches/moe-source.patch: already patched
+patches/gdn-source.patch: already patched
+patches/asan-include-compat.patch: already patched
+installing fused_moe_120 for FLASHINFER_CUDA_ARCH_LIST=12.0f (MAX_JOBS=4, build cache disabled)
+compiled <repo>/.venv/lib/python3.12/site-packages/flashinfer/data/aot/fused_moe_120/fused_moe_120.so (63061392 bytes, sha256 475b13b49f4c3e91f30103520354799313add8c676f756b683d7b1bfd6d0b83c)
+flashinfer-cubin is not installed; no prebuilt cubin payload to prune
+++ date +%s
++ echo 'FI_RC=0 FI_S=798'
+FI_RC=0 FI_S=798
+++ date +%s
++ T1=1796151615
++ PYTHON=<repo>/.venv/bin/python
++ bash tools/ple_nvme/install.sh
+Using CPython 3.12.13 interpreter at: .venv/bin/python
+Resolved 1 package in 7ms
+   Building sglang-ssd-stream @ file://<repo>/tools/ple_nvme/ssd_stream
+      Built sglang-ssd-stream @ file://<repo>/tools/ple_nvme/ssd_stream
+Prepared 1 package in 7.38s
+Installed 1 package in 0.87ms
+ + sglang-ssd-stream==0.2.0+pennyroyal2 (from file://<repo>/tools/ple_nvme/ssd_stream)
+Optional reader installed at <repo>/.ple-nvme
+++ date +%s
++ echo 'PLE_RC=0 PLE_S=7'
+PLE_RC=0 PLE_S=7
++ ls .ple-nvme
+sglang_ssd_stream
+sglang_ssd_stream-0.2.0+pennyroyal2.dist-info
++ .venv/bin/python scripts/pennyroyal/flashinfer/install.py --check
+{
+  "flashinfer": "0.7.0.post1",
+  "package": "<repo>/.venv/lib/python3.12/site-packages/flashinfer",
+  "accepted_source": [
+    {
+      "patch": "patches/moe-source.patch",
+      "author": "Penny <Pennyroyal@agentmail.to>",
+      "commits": [
+        "5e86c489f5759cb4006d3b1b5e7bdd14f7a581df",
+        "b9fa8893102dc3bbcec92762230e7f1678644a4e",
+        "2a4d8d3a9501bf3b3fe3b78d7c6bad38bfc76064"
+      ]
+    },
+    {
+      "patch": "patches/gdn-source.patch",
+      "author": "aa24aa <2496788660@qq.com>",
+      "commits": [
+        "0b0ba4c2b18173303b46dd8ec381735e1615b313"
+      ]
+    },
+    {
+      "patch": "patches/asan-include-compat.patch",
+      "author": "Penny <Pennyroyal@agentmail.to>",
+      "commits": [
+        "c84ae2ff261d08bb212f5d72867185876d9d71e7"
+      ]
+    }
+  ],
+  "sm120_module": "<repo>/.venv/lib/python3.12/site-packages/flashinfer/data/aot/fused_moe_120/fused_moe_120.so",
+  "sm120_module_bytes": 63061392,
+  "sm120_module_sha256": "475b13b49f4c3e91f30103520354799313add8c676f756b683d7b1bfd6d0b83c",
+  "cubin_payload": {
+    "status": "absent"
+  }
+}
++ echo CHECK_RC=0
+CHECK_RC=0
++ python -
+sglang 0.0.0.dev17884+g0ae003570
+torch 2.13.0
+flashinfer-python 0.7.0.post1
+nixl-cu13 MISSING No package metadata was found for nixl-cu13
++ nvcc --version
++ tail -1
+Build cuda_13.3.r13.3/compiler.38244171_0
++ head -1
++ gcc-15 --version
+gcc-15 (Ubuntu 15.2.0-14ubuntu1~24~ppa1) 15.2.0
++ echo PHASE_B_DONE
+PHASE_B_DONE

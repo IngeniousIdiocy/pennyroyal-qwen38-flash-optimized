@@ -1,0 +1,63 @@
+READY
+LAUNCH_T0=1796155530
+[2026-12-01 15:06:27] server_args={'model_path': '<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe', 'tokenizer_path': '<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe', 'tokenizer_mode': 'auto', 'tokenizer_backend': 'huggingface', 'tokenizer_worker_num
+[2026-12-01 15:06:39] SSD Stream enabled: backing=<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe/ple/layer-0.bin sha256=b070f9644adf93794d8a1030584ab705809387e64396a9327a68fa3a3a6666b3 size=47.68 GiB staging_slots=4 staging_per_slot=32.00 MiB capacity=209715 rows page_pool=32.00 MiB regist
+[2026-12-01 15:09:18] Loaded 1 immutable SSD Stream table(s)
+[2026-12-01 15:09:52] Load weight end. elapsed=185.19 s, type=Qwen4ExpForConditionalGeneration, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=22.04 GB, mem usage=70.73 GB.
+[2026-12-01 15:12:04] Load weight end. elapsed=124.90 s, type=Qwen4ExpForCausalLMMTP, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=14.91 GB, mem usage=7.09 GB.
+[2026-12-01 15:12:04] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 884672, K size: 5.06 GB, V size: 5.06 GB
+[2026-12-01 15:12:04] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 884672, K size: 0.42 GB, V size: 0.42 GB
+[2026-12-01 15:12:20] max_total_num_tokens=884672, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=4, context_len=262144, available_gpu_mem=3.55 GB
+[2026-12-01 15:12:22] Engine startup timings (s): load_weight=310.09, kv_cache_allocation=0.90, scheduler_e2e=330.65, cuda_graph={prefill=0.00, decode=0.00, target_verify=3.64, draft_prefill=0.00, draft_decode=1.68, draft_extend=0.69}, tokenizer_e2e=337.83
+== greedy start 1796155984
+== greedy end 1796156052 rc=0
+{
+ "code": {
+  "n": 6,
+  "median_tps": 444.9,
+  "min_tps": 401.28,
+  "max_tps": 460.2,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 8.194,
+  "min_ms_round": 7.755,
+  "max_ms_round": 8.485,
+  "median_accept": 3.538
+ },
+ "prose": {
+  "n": 6,
+  "median_tps": 269.5,
+  "min_tps": 251.92,
+  "max_tps": 276.66,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 8.279,
+  "min_ms_round": 7.926,
+  "max_ms_round": 8.488,
+  "median_accept": 2.203
+ }
+}
+== sampled start 1796156052
+== sampled end 1796156126 rc=0
+{
+ "code": {
+  "n": 6,
+  "median_tps": 407.0,
+  "min_tps": 378.69,
+  "max_tps": 430.93,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 8.508,
+  "min_ms_round": 8.005,
+  "max_ms_round": 8.895,
+  "median_accept": 3.364
+ },
+ "prose": {
+  "n": 6,
+  "median_tps": 239.6,
+  "min_tps": 224.01,
+  "max_tps": 247.72,
+  "median_completion_tokens": 1500.0,
+  "median_ms_round": 8.377,
+  "min_ms_round": 8.043,
+  "max_ms_round": 8.724,
+  "median_accept": 1.995
+ }
+}

@@ -1,0 +1,98 @@
+== parity start 1796155081
+/usr/bin/node
+== parity end 1796155265 rc=0
+  [long_48k] prompt=68390 ref_NLL=0.15103 | MTP acc=3.32 vs_self_pf |ΔNLL|=0.01523 mean=0.04090 p99=0.60614 max=0.76553 rep_ok=True
+  [48k_t1.0] tok=512 acc=3.35 vs_self_pf |ΔNLL|=0.01002 mean=0.03134 p99=0.74390 max=1.21999 q=[0.0938, 0.01152, 0.00205, 0.01798] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=2.70 |ΔNLL|=0.00563 mean=0.03632 p95=0.19529 p99=0.37037 max=0.65757
+  [mod4=0] prompt=4500 acc=3.05 |ΔNLL|=0.02430 mean=0.05911 p95=0.22290 p99=1.15481 max=2.14678
+  [mod4=1] prompt=4501 acc=2.91 |ΔNLL|=0.01002 mean=0.04917 p95=0.24462 p99=0.50146 max=0.57733
+  [mod4=2] prompt=4502 acc=2.63 |ΔNLL|=0.01849 mean=0.03904 p95=0.18681 p99=0.40231 max=0.94389
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching (~48K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63113 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63182 cached=63104 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70119 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70163 cached=70080 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70216 cached=70144 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70305 cached=0 acc=2.00 |ΔNLL|=0.01972 mean=0.08920 p99=0.70611 max=1.36050 rep_ok=True
+
+=== GATE 4: Single-File Doom HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=6144 (440.9 tok/s) fin=length canvas=True loop=False node_ok=False rep_ok=True issues=[] err='no <script>...</script> block found'
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00071 (cand=0.15961 gold=0.16032) mean=0.02133 p95=0.11227 p99=0.52262 max=0.64913
+  [short_1k MTP     vs GOLD] first_diff=  1/256 exact=  8/256 prefix_mean|Δlp|=0.05988 acc=3.12 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00031 (cand=0.14773 gold=0.14804) mean=0.02412 p95=0.13278 p99=0.51275 max=0.89583
+  [mid_8k   MTP     vs GOLD] first_diff=  0/256 exact=  7/256 prefix_mean|Δlp|=0.02544 acc=3.77 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00098 (cand=0.15103 gold=0.15201) mean=0.02007 p95=0.13464 p99=0.46632 max=0.62359
+  [long_48k MTP     vs GOLD] first_diff=  0/256 exact=  3/256 prefix_mean|Δlp|=0.20069 acc=3.33 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.03632 gold=0.03784 | max: cand=0.65757 gold=0.63571
+  [mod4=0] mean: cand=0.05911 gold=0.04571 | max: cand=2.14678 gold=0.88375
+  [mod4=1] mean: cand=0.04917 gold=0.05840 | max: cand=0.57733 gold=3.91905
+  [mod4=2] mean: cand=0.03904 gold=0.04831 | max: cand=0.94389 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=-0.6005  corr(8k,48k)=+0.2658  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (177.4s) -> <audit-dir>/results/verify_opt_clean.json ===
+Self-gate failures (2):
+  - G4:doom missing canvas=True loop=False
+  - G4:doom node --check failed (fin=length): no <script>...</script> block found
+ALL_DONE
+
+=== GATE 1: Cross-Build Logprob Parity (1K / 8K / 48K) ===
+  [short_1k] prompt= 1315 ref_NLL=0.15961 | MTP acc=3.12 vs_self_pf |ΔNLL|=0.01555 mean=0.03157 p99=0.37926 max=0.52654 rep_ok=True
+  [mid_8k  ] prompt=10910 ref_NLL=0.14773 | MTP acc=3.76 vs_self_pf |ΔNLL|=0.01665 mean=0.02015 p99=0.37939 max=2.27217 rep_ok=True
+  [long_48k] prompt=68390 ref_NLL=0.15103 | MTP acc=3.32 vs_self_pf |ΔNLL|=0.01523 mean=0.04090 p99=0.60614 max=0.76553 rep_ok=True
+  [48k_t1.0] tok=512 acc=3.35 vs_self_pf |ΔNLL|=0.01002 mean=0.03134 p99=0.74390 max=1.21999 q=[0.0938, 0.01152, 0.00205, 0.01798] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=2.70 |ΔNLL|=0.00563 mean=0.03632 p95=0.19529 p99=0.37037 max=0.65757
+  [mod4=0] prompt=4500 acc=3.05 |ΔNLL|=0.02430 mean=0.05911 p95=0.22290 p99=1.15481 max=2.14678
+  [mod4=1] prompt=4501 acc=2.91 |ΔNLL|=0.01002 mean=0.04917 p95=0.24462 p99=0.50146 max=0.57733
+  [mod4=2] prompt=4502 acc=2.63 |ΔNLL|=0.01849 mean=0.03904 p95=0.18681 p99=0.40231 max=0.94389
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching (~48K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63113 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63182 cached=63104 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70119 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70163 cached=70080 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70216 cached=70144 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70305 cached=0 acc=2.00 |ΔNLL|=0.01972 mean=0.08920 p99=0.70611 max=1.36050 rep_ok=True
+
+=== GATE 4: Single-File Doom HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=6144 (440.9 tok/s) fin=length canvas=True loop=False node_ok=False rep_ok=True issues=[] err='no <script>...</script> block found'
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00071 (cand=0.15961 gold=0.16032) mean=0.02133 p95=0.11227 p99=0.52262 max=0.64913
+  [short_1k MTP     vs GOLD] first_diff=  1/256 exact=  8/256 prefix_mean|Δlp|=0.05988 acc=3.12 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00031 (cand=0.14773 gold=0.14804) mean=0.02412 p95=0.13278 p99=0.51275 max=0.89583
+  [mid_8k   MTP     vs GOLD] first_diff=  0/256 exact=  7/256 prefix_mean|Δlp|=0.02544 acc=3.77 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00098 (cand=0.15103 gold=0.15201) mean=0.02007 p95=0.13464 p99=0.46632 max=0.62359
+  [long_48k MTP     vs GOLD] first_diff=  0/256 exact=  3/256 prefix_mean|Δlp|=0.20069 acc=3.33 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.03632 gold=0.03784 | max: cand=0.65757 gold=0.63571
+  [mod4=0] mean: cand=0.05911 gold=0.04571 | max: cand=2.14678 gold=0.88375
+  [mod4=1] mean: cand=0.04917 gold=0.05840 | max: cand=0.57733 gold=3.91905
+  [mod4=2] mean: cand=0.03904 gold=0.04831 | max: cand=0.94389 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=-0.6005  corr(8k,48k)=+0.2658  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (177.4s) -> <audit-dir>/results/verify_opt_clean.json ===
+Self-gate failures (2):
+  - G4:doom missing canvas=True loop=False
+  - G4:doom node --check failed (fin=length): no <script>...</script> block found

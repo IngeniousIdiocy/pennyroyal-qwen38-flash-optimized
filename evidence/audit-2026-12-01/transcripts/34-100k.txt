@@ -1,0 +1,44 @@
+== mine start 1796155312
+== mine end rc=0
+{"seed": 11, "prime": {"prompt_tokens": 97878, "cached_tokens": 0, "completion_tokens": 1, "ttft_s": 14.841, "gen_s": null, "post_first_tps": null, "spec_verify_ct": null, "ms_per_round": null, "accept_len": null, "prefill_tps": 6595.1}}
+{"seed": 23, "prime": {"prompt_tokens": 98449, "cached_tokens": 0, "completion_tokens": 1, "ttft_s": 12.82, "gen_s": null, "post_first_tps": null, "spec_verify_ct": null, "ms_per_round": null, "accept_len": null, "prefill_tps": 7679.3}}
+ "prefill_tps": [
+{
+ "recall": [
+  "10/10",
+  "10/10"
+ ],
+ "prefill_tps": [
+  6595.1,
+  7679.3
+ ],
+ "code": {
+  "note": "first run includes suffix prefill; summary uses runs 2..n (cached)",
+  "median_tps_cached": 366.80499999999995,
+  "min": 361.53,
+  "max": 372.08,
+  "median_ms_round": 8.652
+ },
+ "prose": {
+  "note": "first run includes suffix prefill; summary uses runs 2..n (cached)",
+  "median_tps_cached": 252.11,
+  "min": 242.84,
+  "max": 261.38,
+  "median_ms_round": 8.4545
+ }
+}
+== author start 1796155382
+== author end rc=0
+[audit_author_script] NEEDLE late_90pct  (90%): pass=True cached=100160/100208 (99.95%) ttft=0.5467s out='VORTEX-LANTERN-9154'
+[audit_author_script] code_100k 1/2: cached=100160/100237 (99.92%) ttft=0.3177s post_first=321.68 tok/s wall=268.59 tok/s acc=3.03
+[audit_author_script] code_100k 2/2: cached=100160/100237 (99.92%) ttft=0.5644s post_first=343.98 tok/s wall=249.76 tok/s acc=3.048
+[audit_author_script] prose_100k 1/2: cached=100160/100234 (99.93%) ttft=0.2218s post_first=300.88 tok/s wall=266.65 tok/s acc=2.695
+[audit_author_script] prose_100k 2/2: cached=100160/100234 (99.93%) ttft=0.2787s post_first=317.04 tok/s wall=270.83 tok/s acc=2.653
+
+=== 100K SUMMARY [audit_author_script] ===
+  Prefix tokens:       100189 (cold prefill 22.0281s = 4548.2 tok/s)
+  Needles (10/50/90%): True ([True, True, True])
+  Code @ 100K:         332.83 tok/s (ttft 0.441s)
+  Prose @ 100K:        308.96 tok/s (ttft 0.2502s)
+  Saved: <audit-dir>/results/ctx100k_author_script.json
+DONE100K

@@ -1,0 +1,178 @@
+{
+  "label": "penny317_opt",
+  "target_tokens": 100000,
+  "prefix_tokens_tokenizer": 100174,
+  "prime": {
+    "prompt_tokens": 100189,
+    "cached_tokens": 0,
+    "cache_hit_ratio": 0.0,
+    "completion_tokens": 1,
+    "spec_verify_ct": null,
+    "accept_len": null,
+    "ttft_s": 10.2143,
+    "gen_s": 0.0,
+    "total_s": 10.2143,
+    "post_first_tps": 0.0,
+    "wall_tps": 0.1,
+    "finish_reason": {
+      "type": "stop",
+      "matched": 248046
+    },
+    "prefill_tps": 9808.7
+  },
+  "needles": [
+    {
+      "prompt_tokens": 100207,
+      "cached_tokens": 100160,
+      "cache_hit_ratio": 0.9995,
+      "completion_tokens": 12,
+      "spec_verify_ct": 3,
+      "accept_len": 4.0,
+      "ttft_s": 0.5136,
+      "gen_s": 0.0238,
+      "total_s": 0.5374,
+      "post_first_tps": 461.29,
+      "wall_tps": 22.33,
+      "finish_reason": {
+        "type": "stop",
+        "matched": 248046
+      },
+      "name": "early_10pct",
+      "depth": 0.1,
+      "expected": "ARCHIVE-BEACON-7391",
+      "passed": true,
+      "output": "ARCHIVE-BEACON-7391"
+    },
+    {
+      "prompt_tokens": 100207,
+      "cached_tokens": 100160,
+      "cache_hit_ratio": 0.9995,
+      "completion_tokens": 12,
+      "spec_verify_ct": 3,
+      "accept_len": 4.0,
+      "ttft_s": 0.2358,
+      "gen_s": 0.0239,
+      "total_s": 0.2597,
+      "post_first_tps": 460.1,
+      "wall_tps": 46.21,
+      "finish_reason": {
+        "type": "stop",
+        "matched": 248046
+      },
+      "name": "mid_50pct",
+      "depth": 0.5,
+      "expected": "COBALT-PRISM-4826",
+      "passed": true,
+      "output": "COBALT-PRISM-4826"
+    },
+    {
+      "prompt_tokens": 100208,
+      "cached_tokens": 100160,
+      "cache_hit_ratio": 0.9995,
+      "completion_tokens": 12,
+      "spec_verify_ct": 3,
+      "accept_len": 4.0,
+      "ttft_s": 0.2576,
+      "gen_s": 0.0241,
+      "total_s": 0.2817,
+      "post_first_tps": 455.93,
+      "wall_tps": 42.59,
+      "finish_reason": {
+        "type": "stop",
+        "matched": 248046
+      },
+      "name": "late_90pct",
+      "depth": 0.9,
+      "expected": "VORTEX-LANTERN-9154",
+      "passed": true,
+      "output": "VORTEX-LANTERN-9154"
+    }
+  ],
+  "all_needles_passed": true,
+  "code_100k": {
+    "mean_post_first_tps": 353.13,
+    "mean_wall_tps": 294.88,
+    "mean_ttft_s": 0.2904,
+    "runs": [
+      {
+        "prompt_tokens": 100237,
+        "cached_tokens": 100160,
+        "cache_hit_ratio": 0.9992,
+        "completion_tokens": 512,
+        "spec_verify_ct": 168,
+        "accept_len": 3.048,
+        "ttft_s": 0.3234,
+        "gen_s": 1.4618,
+        "total_s": 1.7853,
+        "post_first_tps": 349.56,
+        "wall_tps": 286.79,
+        "finish_reason": {
+          "type": "length",
+          "length": 512
+        },
+        "preview": "```python\n\"\"\"\nAsync Ring-Buffer Telemetry Aggregator\n\nA high-performance, lock-free batching telemet"
+      },
+      {
+        "prompt_tokens": 100237,
+        "cached_tokens": 100160,
+        "cache_hit_ratio": 0.9992,
+        "completion_tokens": 512,
+        "spec_verify_ct": 174,
+        "accept_len": 2.943,
+        "ttft_s": 0.2574,
+        "gen_s": 1.4326,
+        "total_s": 1.6899,
+        "post_first_tps": 356.7,
+        "wall_tps": 302.97,
+        "finish_reason": {
+          "type": "length",
+          "length": 512
+        },
+        "preview": "```python\n\"\"\"\nAsync Ring-Buffer Telemetry Aggregator\n\nA high-performance, lock-free batching telemet"
+      }
+    ]
+  },
+  "prose_100k": {
+    "mean_post_first_tps": 319.21,
+    "mean_wall_tps": 269.2,
+    "mean_ttft_s": 0.3075,
+    "runs": [
+      {
+        "prompt_tokens": 100234,
+        "cached_tokens": 100160,
+        "cache_hit_ratio": 0.9993,
+        "completion_tokens": 512,
+        "spec_verify_ct": 205,
+        "accept_len": 2.498,
+        "ttft_s": 0.3882,
+        "gen_s": 1.6384,
+        "total_s": 2.0266,
+        "post_first_tps": 311.89,
+        "wall_tps": 252.64,
+        "finish_reason": {
+          "type": "length",
+          "length": 512
+        },
+        "preview": "# Engineering Postmortem & Architecture Review: High-Context Inference Pipeline Stability\n\n**Date:**"
+      },
+      {
+        "prompt_tokens": 100234,
+        "cached_tokens": 100160,
+        "cache_hit_ratio": 0.9993,
+        "completion_tokens": 512,
+        "spec_verify_ct": 190,
+        "accept_len": 2.695,
+        "ttft_s": 0.2268,
+        "gen_s": 1.565,
+        "total_s": 1.7917,
+        "post_first_tps": 326.53,
+        "wall_tps": 285.76,
+        "finish_reason": {
+          "type": "length",
+          "length": 512
+        },
+        "preview": "# Engineering Postmortem & Architecture Review: High-Context Inference Pipeline Stability\n\n**Date:**"
+      }
+    ]
+  }
+}

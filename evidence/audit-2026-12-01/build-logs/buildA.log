@@ -1,0 +1,226 @@
++ export PATH=$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
++ PATH=$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
++ A=<audit-dir>
++ mkdir -p <audit-dir>
++ cd <audit-dir>
++ date +%s
+++ date +%s
++ T0=1796150078
++ git clone https://github.com/IngeniousIdiocy/pennyroyal-qwen38-flash-optimized.git repo
+Cloning into 'repo'...
++ cd repo
++ git log --oneline -1
+0ae003570 Expand competitive landscape research (26 repos including low-star engines) and qualify speed claim as of 2026-11-30
+++ date +%s
++ T1=1796150083
++ echo CLONE_S=5
+CLONE_S=5
++ uv python install 3.12.13
+Python 3.12.13 is already installed
++ uv venv --python 3.12.13 .venv
+Using CPython 3.12.13
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
++ source .venv/bin/activate
+++ '[' -z '' ']'
+++ '[' -n x ']'
+++ SCRIPT_PATH=.venv/bin/activate
+++ '[' .venv/bin/activate = <audit-dir>/scripts/buildA.sh ']'
+++ deactivate nondestructive
+++ unset -f pydoc
+++ '[' -z '' ']'
+++ '[' -z '' ']'
+++ hash -r
+++ '[' -z '' ']'
+++ unset VIRTUAL_ENV
+++ unset VIRTUAL_ENV_PROMPT
+++ '[' '!' nondestructive = nondestructive ']'
+++ VIRTUAL_ENV=<repo>/.venv
+++ '[' linux-gnu = cygwin ']'
+++ '[' linux-gnu = msys ']'
+++ export VIRTUAL_ENV
+++ '[' -z '' ']'
+++ unset SCRIPT_PATH
+++ _OLD_VIRTUAL_PATH=$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+++ PATH=<repo>/.venv/bin:$HOME/.local/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+++ export PATH
+++ '[' x '!=' x ']'
++++ basename <repo>/.venv
+++ VIRTUAL_ENV_PROMPT=.venv
+++ export VIRTUAL_ENV_PROMPT
+++ '[' -z '' ']'
+++ '[' -z '' ']'
+++ _OLD_VIRTUAL_PS1=
+++ PS1='(.venv) '
+++ export PS1
+++ alias pydoc
+++ true
+++ hash -r
++ uv pip install pip 'setuptools>=61.0' 'setuptools-rust>=1.10' 'setuptools-scm>=8.0' wheel build ninja
+Resolved 11 packages in 128ms
+Downloading pip (1.9MiB)
+ Downloaded pip
+Prepared 8 packages in 127ms
+Installed 11 packages in 25ms
+ + build==1.6.1
+ + ninja==1.13.2
+ + packaging==26.4
+ + pip==26.3
+ + pyproject-hooks==1.3.3
+ + semantic-version==2.10.0
+ + setuptools==84.2.1
+ + setuptools-rust==1.14.0
+ + setuptools-scm==10.3.4
+ + vcs-versioning==2.6.0
+ + wheel==0.48.0
++ source scripts/pennyroyal/build-env.sh
+++ : /usr/local/cuda
+++ : /usr/local/cuda/bin/nvcc
+++ : /usr/bin/gcc-15
+++ : /usr/bin/g++-15
+++ : /usr/bin/g++-15
+++ : '8.6 8.9 12.0+PTX'
+++ : 4
+++ : 4
+++ : 4
+++ : 4
+++ : 4
+++ : 1
+++ : 4
+++ export CUDA_HOME CUDACXX CC CXX CUDAHOSTCXX TORCH_CUDA_ARCH_LIST
+++ export PENNY_BUILD_JOBS MAX_JOBS CMAKE_BUILD_PARALLEL_LEVEL CARGO_BUILD_JOBS
+++ export FLASHINFER_NINJA_JOBS FLASHINFER_NVCC_THREADS TORCHINDUCTOR_COMPILE_THREADS
++ env
++ grep -E 'CUDA|^CC|^CXX|JOBS|ARCH'
+TORCH_CUDA_ARCH_LIST=8.6 8.9 12.0+PTX
+FLASHINFER_NINJA_JOBS=4
+CXX=/usr/bin/g++-15
+CUDACXX=/usr/local/cuda/bin/nvcc
+CARGO_BUILD_JOBS=4
+CUDAHOSTCXX=/usr/bin/g++-15
+PENNY_BUILD_JOBS=4
+MAX_JOBS=4
+CUDA_HOME=/usr/local/cuda
+CC=/usr/bin/gcc-15
++ uv pip install --prerelease=allow --index-strategy unsafe-best-match --extra-index-url https://docs.sglang.ai/whl/cu130/ --no-build-isolation -e python
+Resolved 205 packages in 8.69s
+Installed 54 packages in 325ms
+   Building sglang @ file://<repo>/python
+Downloading uvloop (4.3MiB)
+Downloading py-spy (2.8MiB)
+Downloading pycryptodomex (2.2MiB)
+Downloading tokenizers (3.1MiB)
+Downloading pandas (11.5MiB)
+Downloading nvidia-cuda-cupti (10.2MiB)
+Downloading nvidia-cublas (403.5MiB)
+Downloading scipy (33.7MiB)
+Downloading pyarrow (52.5MiB)
+Downloading pillow (6.8MiB)
+Downloading nvidia-curand (56.8MiB)
+Downloading numba (3.6MiB)
+Downloading jedi (4.7MiB)
+Downloading sgl-deep-gemm (4.6MiB)
+Downloading nvidia-cuda-nvcc (44.8MiB)
+Downloading nvidia-cufft (204.2MiB)
+Downloading nvidia-cusparse (139.2MiB)
+Downloading torchvision (7.3MiB)
+Downloading nvidia-cusolver (191.6MiB)
+Downloading nvidia-nccl-cu13 (196.4MiB)
+Downloading nvidia-nvshmem-cu13 (57.6MiB)
+Downloading nvidia-mathdx (21.9MiB)
+Downloading z3-solver (27.9MiB)
+Downloading tokenspeed-triton (90.5MiB)
+Downloading anthropic (2.7MiB)
+Downloading llvmlite (53.7MiB)
+Downloading nvidia-cudnn-cu13 (349.2MiB)
+Downloading mistral-common (6.3MiB)
+Downloading grpcio (7.0MiB)
+Downloading zstandard (5.3MiB)
+Downloading pycountry (7.7MiB)
+Downloading hf-xet (4.1MiB)
+Downloading nccl4py (3.5MiB)
+Downloading tilelang (48.2MiB)
+Downloading torchcodec (2.9MiB)
+Downloading transformers (10.6MiB)
+Downloading modelscope (5.8MiB)
+Downloading cryptography (4.5MiB)
+Downloading numpy (15.8MiB)
+Downloading nvidia-cuda-nvrtc (86.0MiB)
+Downloading torch-memory-saver (2.5MiB)
+Downloading openai-harmony (2.9MiB)
+Downloading timm (2.4MiB)
+Downloading nvidia-nvvm (71.7MiB)
+Downloading llguidance (2.9MiB)
+Downloading sympy (6.4MiB)
+Downloading xgrammar (42.6MiB)
+Downloading lxml (5.1MiB)
+Downloading sgl-deep-ep (14.6MiB)
+Downloading sglang-kernel (359.6MiB)
+ Downloaded sgl-deep-ep
+Downloading pydantic-core (2.2MiB)
+ Downloaded pycryptodomex
+ Downloaded sgl-deep-gemm
+Downloading nvidia-cuda-runtime (2.1MiB)
+Downloading aiohttp (1.8MiB)
+ Downloaded timm
+Downloading torchaudio (1.7MiB)
+ Downloaded torch-memory-saver
+Downloading sentencepiece (1.6MiB)
+ Downloaded torchcodec
+ Downloaded py-spy
+Downloading soundfile (1.3MiB)
+Downloading kernels-data (1.2MiB)
+ Downloaded llguidance
+ Downloaded openai-harmony
+Downloading nvidia-cufile (1.2MiB)
+ Downloaded tokenizers
+ Downloaded pydantic-core
+ Downloaded nccl4py
+ Downloaded numba
+ Downloaded aiohttp
+ Downloaded torchaudio
+ Downloaded kernels-data
+ Downloaded hf-xet
+ Downloaded soundfile
+ Downloaded nvidia-cufile
+ Downloaded sentencepiece
+ Downloaded nvidia-cuda-runtime
+ Downloaded uvloop
+ Downloaded anthropic
+ Downloaded cryptography
+ Downloaded lxml
+ Downloaded zstandard
+   Building cuda-tile==1.6.0rc5
+  × Failed to build `cuda-tile==1.6.0rc5`
+  ├─▶ The build backend returned an error
+  ╰─▶ Call to `wheel_stub.buildapi.build_wheel` failed (exit status: 1)
+
+      [stderr]
+      Traceback (most recent call last):
+        File "<string>", line 8, in <module>
+      ModuleNotFoundError: No module named 'wheel_stub'
+
+hint: `cuda-tile` (v1.6.0rc5) was included because `sglang` (v0.0.0.dev17884+g0ae003570) depends on `cuda-tile`
+hint: This error likely indicates that `cuda-tile@1.6.0rc5` depends on `wheel_stub`, but doesn't declare it as a build dependency. If `cuda-tile` is a first-party package, consider adding `wheel_stub` to its `build-system.requires`. Otherwise, either add it to your `pyproject.toml` under:
+
+[tool.uv.extra-build-dependencies]
+cuda-tile = ["wheel_stub"]
+
+or `uv pip install wheel_stub` into the environment and re-run with `--no-build-isolation`.
++ RC=1
+++ date +%s
++ T2=1796150096
++ echo 'PIPINSTALL_S=13 RC=1'
+PIPINSTALL_S=13 RC=1
++ python -
+sglang MISSING
+torch 2.13.0
+flashinfer-python 0.7.0.post1
+sglang-kernel MISSING
+tilelang MISSING
+nixl-cu13 MISSING
+triton 3.7.1
+flashinfer-jit-cache MISSING
+flashinfer-cubin MISSING
++ echo PHASE_A_DONE
+PHASE_A_DONE

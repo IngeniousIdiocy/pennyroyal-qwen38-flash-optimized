@@ -1,0 +1,270 @@
+{
+ "label": "stock_readme",
+ "mode": "greedy",
+ "runs": [
+  {
+   "kind": "code",
+   "mode": "greedy",
+   "prompt_tokens": 68,
+   "completion_tokens": 1500,
+   "ttft_s": 0.5201,
+   "gen_s": 4.9234,
+   "events": 421,
+   "post_first_tps": 304.46,
+   "wall_tps": 275.56,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 420,
+   "accept_len": 3.571,
+   "ms_per_round": 11.722,
+   "prompt_idx": 0,
+   "rep": 0
+  },
+  {
+   "kind": "code",
+   "mode": "greedy",
+   "prompt_tokens": 68,
+   "completion_tokens": 1500,
+   "ttft_s": 0.4612,
+   "gen_s": 4.3931,
+   "events": 423,
+   "post_first_tps": 341.22,
+   "wall_tps": 309.0,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 422,
+   "accept_len": 3.555,
+   "ms_per_round": 10.41,
+   "prompt_idx": 0,
+   "rep": 1
+  },
+  {
+   "kind": "code",
+   "mode": "greedy",
+   "prompt_tokens": 65,
+   "completion_tokens": 1500,
+   "ttft_s": 0.1452,
+   "gen_s": 4.3918,
+   "events": 423,
+   "post_first_tps": 341.32,
+   "wall_tps": 330.61,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 422,
+   "accept_len": 3.555,
+   "ms_per_round": 10.407,
+   "prompt_idx": 1,
+   "rep": 0
+  },
+  {
+   "kind": "code",
+   "mode": "greedy",
+   "prompt_tokens": 65,
+   "completion_tokens": 1500,
+   "ttft_s": 0.2165,
+   "gen_s": 4.4549,
+   "events": 423,
+   "post_first_tps": 336.48,
+   "wall_tps": 321.1,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 422,
+   "accept_len": 3.555,
+   "ms_per_round": 10.557,
+   "prompt_idx": 1,
+   "rep": 1
+  },
+  {
+   "kind": "code",
+   "mode": "greedy",
+   "prompt_tokens": 58,
+   "completion_tokens": 1274,
+   "ttft_s": 0.4956,
+   "gen_s": 4.0552,
+   "events": 371,
+   "post_first_tps": 313.92,
+   "wall_tps": 279.95,
+   "finish": {
+    "type": "stop",
+    "matched": 248046
+   },
+   "spec_verify_ct": 370,
+   "accept_len": 3.443,
+   "ms_per_round": 10.96,
+   "prompt_idx": 2,
+   "rep": 0
+  },
+  {
+   "kind": "code",
+   "mode": "greedy",
+   "prompt_tokens": 58,
+   "completion_tokens": 1500,
+   "ttft_s": 0.2971,
+   "gen_s": 4.9721,
+   "events": 440,
+   "post_first_tps": 301.48,
+   "wall_tps": 284.67,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 439,
+   "accept_len": 3.417,
+   "ms_per_round": 11.326,
+   "prompt_idx": 2,
+   "rep": 1
+  },
+  {
+   "kind": "prose",
+   "mode": "greedy",
+   "prompt_tokens": 64,
+   "completion_tokens": 1500,
+   "ttft_s": 0.323,
+   "gen_s": 7.8644,
+   "events": 685,
+   "post_first_tps": 190.61,
+   "wall_tps": 183.21,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 684,
+   "accept_len": 2.193,
+   "ms_per_round": 11.498,
+   "prompt_idx": 0,
+   "rep": 0
+  },
+  {
+   "kind": "prose",
+   "mode": "greedy",
+   "prompt_tokens": 64,
+   "completion_tokens": 1500,
+   "ttft_s": 0.3935,
+   "gen_s": 7.0519,
+   "events": 674,
+   "post_first_tps": 212.57,
+   "wall_tps": 201.47,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 673,
+   "accept_len": 2.229,
+   "ms_per_round": 10.478,
+   "prompt_idx": 0,
+   "rep": 1
+  },
+  {
+   "kind": "prose",
+   "mode": "greedy",
+   "prompt_tokens": 56,
+   "completion_tokens": 1350,
+   "ttft_s": 0.3122,
+   "gen_s": 6.5302,
+   "events": 610,
+   "post_first_tps": 206.58,
+   "wall_tps": 197.3,
+   "finish": {
+    "type": "stop",
+    "matched": 248046
+   },
+   "spec_verify_ct": 609,
+   "accept_len": 2.217,
+   "ms_per_round": 10.723,
+   "prompt_idx": 1,
+   "rep": 0
+  },
+  {
+   "kind": "prose",
+   "mode": "greedy",
+   "prompt_tokens": 56,
+   "completion_tokens": 1500,
+   "ttft_s": 0.6858,
+   "gen_s": 7.8844,
+   "events": 683,
+   "post_first_tps": 190.12,
+   "wall_tps": 175.02,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 682,
+   "accept_len": 2.199,
+   "ms_per_round": 11.561,
+   "prompt_idx": 1,
+   "rep": 1
+  },
+  {
+   "kind": "prose",
+   "mode": "greedy",
+   "prompt_tokens": 57,
+   "completion_tokens": 1498,
+   "ttft_s": 0.3741,
+   "gen_s": 7.66,
+   "events": 664,
+   "post_first_tps": 195.43,
+   "wall_tps": 186.45,
+   "finish": {
+    "type": "stop",
+    "matched": 248046
+   },
+   "spec_verify_ct": 663,
+   "accept_len": 2.259,
+   "ms_per_round": 11.554,
+   "prompt_idx": 2,
+   "rep": 0
+  },
+  {
+   "kind": "prose",
+   "mode": "greedy",
+   "prompt_tokens": 57,
+   "completion_tokens": 1500,
+   "ttft_s": 0.3774,
+   "gen_s": 7.2985,
+   "events": 680,
+   "post_first_tps": 205.39,
+   "wall_tps": 195.42,
+   "finish": {
+    "type": "length",
+    "length": 1500
+   },
+   "spec_verify_ct": 679,
+   "accept_len": 2.209,
+   "ms_per_round": 10.749,
+   "prompt_idx": 2,
+   "rep": 1
+  }
+ ],
+ "summary": {
+  "code": {
+   "n": 6,
+   "median_tps": 325.2,
+   "min_tps": 301.48,
+   "max_tps": 341.32,
+   "median_completion_tokens": 1500.0,
+   "median_ms_round": 10.759,
+   "min_ms_round": 10.407,
+   "max_ms_round": 11.722,
+   "median_accept": 3.555
+  },
+  "prose": {
+   "n": 6,
+   "median_tps": 200.4,
+   "min_tps": 190.12,
+   "max_tps": 212.57,
+   "median_completion_tokens": 1500.0,
+   "median_ms_round": 11.123,
+   "min_ms_round": 10.478,
+   "max_ms_round": 11.561,
+   "median_accept": 2.213
+  }
+ }
+}

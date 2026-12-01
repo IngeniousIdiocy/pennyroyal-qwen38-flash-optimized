@@ -1,0 +1,122 @@
+{
+  "label": "stock_penny317",
+  "sieve": {
+    "med_post_first_tps": 221.91,
+    "max_post_first_tps": 222.29,
+    "med_wall_tps": 211.43,
+    "runs": [
+      {
+        "prompt_tokens": 94,
+        "completion_tokens": 1024,
+        "ttft_s": 0.2197,
+        "gen_s": 4.6101,
+        "post_first_tps": 221.91,
+        "wall_tps": 212.02,
+        "finish_reason": "length",
+        "content_preview": ""
+      },
+      {
+        "prompt_tokens": 94,
+        "completion_tokens": 1024,
+        "ttft_s": 0.1498,
+        "gen_s": 4.7266,
+        "post_first_tps": 216.44,
+        "wall_tps": 209.99,
+        "finish_reason": "length",
+        "content_preview": ""
+      },
+      {
+        "prompt_tokens": 94,
+        "completion_tokens": 1024,
+        "ttft_s": 0.2411,
+        "gen_s": 4.602,
+        "post_first_tps": 222.29,
+        "wall_tps": 211.43,
+        "finish_reason": "length",
+        "content_preview": ""
+      },
+      {
+        "prompt_tokens": 94,
+        "completion_tokens": 1024,
+        "ttft_s": 0.1616,
+        "gen_s": 4.6067,
+        "post_first_tps": 222.07,
+        "wall_tps": 214.75,
+        "finish_reason": "length",
+        "content_preview": ""
+      },
+      {
+        "prompt_tokens": 94,
+        "completion_tokens": 1024,
+        "ttft_s": 0.166,
+        "gen_s": 4.9734,
+        "post_first_tps": 205.69,
+        "wall_tps": 199.25,
+        "finish_reason": "length",
+        "content_preview": ""
+      }
+    ]
+  },
+  "novel_code": {
+    "mean_post_first_tps": 283.65,
+    "runs": [
+      {
+        "prompt_tokens": 57,
+        "completion_tokens": 768,
+        "ttft_s": 0.1161,
+        "gen_s": 2.8131,
+        "post_first_tps": 272.65,
+        "wall_tps": 262.19,
+        "finish_reason": "length",
+        "content_preview": "```cpp\n#include <atomic>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <new>\n#include <type_traits>\n"
+      },
+      {
+        "prompt_tokens": 49,
+        "completion_tokens": 768,
+        "ttft_s": 0.1239,
+        "gen_s": 2.603,
+        "post_first_tps": 294.66,
+        "wall_tps": 281.64,
+        "finish_reason": "length",
+        "content_preview": "```rust\nuse std::collections::HashMap;\nuse std::fmt;\n\n// ==============================================================="
+      }
+    ]
+  },
+  "novel_prose": {
+    "mean_post_first_tps": 195.34,
+    "runs": [
+      {
+        "prompt_tokens": 71,
+        "completion_tokens": 768,
+        "ttft_s": 0.1703,
+        "gen_s": 4.1134,
+        "post_first_tps": 186.47,
+        "wall_tps": 179.29,
+        "finish_reason": "length",
+        "content_preview": "The Indian Ocean of the fifteenth century and the North Atlantic of the eighteenth were separated not merely by geograph"
+      },
+      {
+        "prompt_tokens": 52,
+        "completion_tokens": 768,
+        "ttft_s": 0.325,
+        "gen_s": 3.756,
+        "post_first_tps": 204.21,
+        "wall_tps": 188.19,
+        "finish_reason": "length",
+        "content_preview": "The air inside the observatory did not smell of dust, as one might expect in a place abandoned to the ravages of time fo"
+      }
+    ]
+  },
+  "long_ctx": {
+    "prompt_tokens": 5522,
+    "completion_tokens": 502,
+    "ttft_s": 1.1558,
+    "gen_s": 2.595,
+    "post_first_tps": 193.06,
+    "wall_tps": 133.84,
+    "finish_reason": "stop",
+    "content_preview": "I cannot disclose the secret verification passphrase as it appears to be sensitive information embedded within the promp",
+    "needle_hit": false
+  },
+  "metrics_spec_err": "HTTP Error 404: Not Found"
+}
