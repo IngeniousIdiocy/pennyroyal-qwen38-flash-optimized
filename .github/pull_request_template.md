@@ -1,6 +1,6 @@
 ## Purpose
 
-<!-- What problem does this solve, and why does it belong in Pennyroyal? -->
+<!-- What problem does this solve, and why does it belong in this fork? -->
 
 ## Changes
 
@@ -8,8 +8,8 @@
 
 ## Scope
 
-- Affected profile(s): <!-- Flash-Next NVFP4, 27B FP8/DFlash2, both, or neither -->
-- Source/base: <!-- Pennyroyal branch/release/commit and any upstream issue or PR -->
+- Affected area(s): <!-- kernels, NVMe PLE reader, launch scripts, docs -->
+- Source/base: <!-- commit of this repository and any upstream Penny Royal or SGLang issue or PR -->
 
 ## Validation
 
@@ -26,7 +26,6 @@
 ## Checklist
 
 - [ ] I submitted one functional item per pull request, with its related tests and documentation; a different item goes in a separate pull request.
-- [ ] I described the impact on both supported profiles, including why one is unaffected when applicable.
 - [ ] I included focused correctness evidence appropriate to the change.
 - [ ] I documented user-visible behavior, configuration, or provenance changes.
 - [ ] I kept unrelated changes out of this pull request.
