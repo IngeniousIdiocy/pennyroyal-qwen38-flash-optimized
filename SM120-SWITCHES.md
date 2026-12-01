@@ -110,6 +110,12 @@ Kernel parameters, not switches. Only the defaults were measured.
 | `SGLANG_SM120_MOE_COLAUNCH_TKT` | 5 | co-launch trigger point (K tiles) | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:14` |
 | `SGLANG_SM120_MOE_COLAUNCH_W2D` | 3 | co-launch W2 pipeline depth | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:15` |
 | `SGLANG_SM120_MOE_COLAUNCH_HCTRIG` | 8 | co-launch HyperConnection trigger point | `python/sglang/kernels/ops/moe/moe_colaunch_sm120.py:16` |
+| `SGLANG_SM120_MOE_W13_M1_MODE` | 6 | Marlin GEMV W13 kernel variant at M = 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:15` |
+| `SGLANG_SM120_MOE_W13_TOPK_M1_MODE` | 7 | Marlin GEMV W13-with-top-k kernel variant at M = 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:16` |
+| `SGLANG_SM120_MOE_W13_MULTI_MODE` | unset (22 for W13, 24 for W13 with top-k) | Marlin GEMV W13 kernel variant at M > 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:17` |
+| `SGLANG_SM120_MOE_W2_M1_MODE` | 15 | Marlin GEMV W2 kernel variant at M = 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:18` |
+| `SGLANG_SM120_MOE_W2_GROUPED_MODE` | 21 | Marlin GEMV W2 kernel variant at M = 2..8 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:19` |
+| `SGLANG_SM120_MOE_W2_MODE` | 1 | Marlin GEMV W2 kernel variant otherwise | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:20` |
 
 ## NVMe PLE reader (`tools/ple_nvme/ssd_stream`)
 

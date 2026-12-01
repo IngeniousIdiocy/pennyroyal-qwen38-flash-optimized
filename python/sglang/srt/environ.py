@@ -1713,6 +1713,14 @@ class Envs:
     # Opt-in (off by default): shared expert, router and experts on one PDL stream.
     SGLANG_SM120_MOE_SINGLE_PDL_STREAM = EnvSwitch(False)
     SGLANG_SM120_MOE_SUM_SHARED_GATE = EnvSwitch(True)
+    # Marlin GEMV kernel variants; unset W13_MULTI_MODE means 22 (plain W13)
+    # and 24 (W13 with fused top-k).
+    SGLANG_SM120_MOE_W13_M1_MODE = EnvInt(6)
+    SGLANG_SM120_MOE_W13_MULTI_MODE = EnvInt(None)
+    SGLANG_SM120_MOE_W13_TOPK_M1_MODE = EnvInt(7)
+    SGLANG_SM120_MOE_W2_GROUPED_MODE = EnvInt(21)
+    SGLANG_SM120_MOE_W2_M1_MODE = EnvInt(15)
+    SGLANG_SM120_MOE_W2_MODE = EnvInt(1)
     SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING = EnvSwitch(True)
     SGLANG_SM120_MXFP8_GEMV = EnvSwitch(True)
     SGLANG_SM120_MXFP8_GEMV_SILU = EnvSwitch(True)

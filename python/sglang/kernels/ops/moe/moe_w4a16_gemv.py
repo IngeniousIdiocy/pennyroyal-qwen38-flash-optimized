@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -13,11 +12,12 @@ if TYPE_CHECKING:
     from tvm_ffi import Module
 
 _DEFER_W2_ACTIVE = False
-_W13_M1_DEFAULT_MODE = int(os.environ.get('SGLANG_SM120_MOE_W13_M1_MODE', '6'))
-_W13_TOPK_M1_DEFAULT_MODE = int(os.environ.get('SGLANG_SM120_MOE_W13_TOPK_M1_MODE', '7'))
-_W2_M1_DEFAULT_MODE = int(os.environ.get('SGLANG_SM120_MOE_W2_M1_MODE', '15'))
-_W2_GROUPED_DEFAULT_MODE = int(os.environ.get('SGLANG_SM120_MOE_W2_GROUPED_MODE', '21'))
-_W2_DEFAULT_MODE = int(os.environ.get('SGLANG_SM120_MOE_W2_MODE', '1'))
+_W13_M1_DEFAULT_MODE = envs.SGLANG_SM120_MOE_W13_M1_MODE.get()
+_W13_TOPK_M1_DEFAULT_MODE = envs.SGLANG_SM120_MOE_W13_TOPK_M1_MODE.get()
+_W13_MULTI_MODE = envs.SGLANG_SM120_MOE_W13_MULTI_MODE.get()
+_W2_M1_DEFAULT_MODE = envs.SGLANG_SM120_MOE_W2_M1_MODE.get()
+_W2_GROUPED_DEFAULT_MODE = envs.SGLANG_SM120_MOE_W2_GROUPED_MODE.get()
+_W2_DEFAULT_MODE = envs.SGLANG_SM120_MOE_W2_MODE.get()
 _DEFER_W2_BOX: list = [None]
 _DEFER_TOPK_ACTIVE = False
 _DEFER_TOPK_BOX: list = [None]
@@ -110,7 +110,7 @@ def moe_w4a16_w13_silu(
     mode: int = -1,
 ) -> None:
     if mode < 0:
-        mode = int(os.environ.get('SGLANG_SM120_MOE_W13_MULTI_MODE', '22')) if x.shape[0] > 1 else _W13_M1_DEFAULT_MODE
+        mode = (22 if _W13_MULTI_MODE is None else _W13_MULTI_MODE) if x.shape[0] > 1 else _W13_M1_DEFAULT_MODE
     _jit_moe_w4a16_gemv_module(True).run_w13_silu(
         x,
         w13,
@@ -137,7 +137,7 @@ def moe_w4a16_w13_silu_with_topk(
     mode: int = -1,
 ) -> None:
     if mode < 0:
-        mode = int(os.environ.get('SGLANG_SM120_MOE_W13_MULTI_MODE', '24')) if x.shape[0] > 1 else _W13_TOPK_M1_DEFAULT_MODE
+        mode = (24 if _W13_MULTI_MODE is None else _W13_MULTI_MODE) if x.shape[0] > 1 else _W13_TOPK_M1_DEFAULT_MODE
     _jit_moe_w4a16_gemv_module(True).run_w13_silu_with_topk(
         x,
         w13,
