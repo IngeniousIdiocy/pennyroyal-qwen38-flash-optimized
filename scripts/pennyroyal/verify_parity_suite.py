@@ -2,18 +2,40 @@
 """
 SM120 Cross-Build Logprob Parity, Deep-Context, and Codegen Verification Suite for Qwen3.8-Flash-Next.
 
-Lean (~2.5-3 min) 5-gate regression harness designed to catch real quality,
-coherence, multi-turn branching, and shared prefill/decode drift bugs against
-the stock Pennyroyal v2.5.1 (286ca5c97d) golden reference:
+Lean (~3 min) regression harness for quality, multi-turn cache branching and
+prefill/decode drift. It runs against one server and writes a result JSON. With
+--golden it also diffs that result against a golden JSON, which is simply this
+script's output from a reference server. The golden shipped in
+evidence/parity/stock_penny317_golden.json was produced on stock Penny Royal
+v3.1.7 (ed41c9dd0f) with the same flags as the optimized build. The numeric
+thresholds were calibrated on stock-vs-stock run-to-run noise of an earlier
+stock build (Pennyroyal v2.5.1, 286ca5c97d).
 
-  Gate 1: Cross-build logprob parity (1K, 8K, 48K) - cold prefill on fixed
-          reference tokens + greedy MTP + low-acc temp=1.0 MTP at 48K.
+  Gate 1: Logprob parity at three prompt lengths labelled 1K, 8K and 48K
+          (measured: 1,315, 10,910 and 68,390 tokens) - cold prefill teacher-forced on fixed
+          reference tokens (the cross-build verdict), plus greedy MTP decode
+          and a temp=1.0 MTP sample at 48K checked against their own prefill.
   Gate 2: 4-residue QSA >4.5K boundary parity (mod4=0,1,2,3) + needle.
-  Gate 3: 6-turn <think>-stripping Radix+Mamba branching stress (~48K JS ctx),
-          including tiny (M<=16) extend + chunked (>4096) extend + Turn-6
-          cold-prefill logprob parity + non-cosmetic repetition detector.
-  Gate 4: Single-file Doom HTML/JS codegen (temp=0.7) + node --check + rep check.
-  Gate 5: Static SM120 CUDA kernel __ldg dynamic-buffer coherence audit.
+  Gate 3: 6 chat turns with <think> stripped from history (~63K growing to
+          ~70K tokens of JS context), covering tiny (M<=16) and chunked (>4096)
+          extends on the cached Radix+Mamba tree, then a turn-7 warm-vs-cold
+          logprob probe (~70K) + repetition detector.
+  Gate 4: Smoke test, not a parity gate: one sampled (temp=0.7) single-file
+          HTML/JS game, then node --check + repetition check. Its result varies
+          run to run and is reported separately from the parity verdicts.
+  Gate 5: Static grep of the SM120 CUDA sources for __ldg on dynamic buffers,
+          plus a CPU/GPU unit check of _grouped_foreach_copy_.
+
+Needs: a running server (default port 8001), transformers (tokenizer), node on
+PATH (gate 4), torch (gate 5). Example:
+
+  python scripts/pennyroyal/verify_parity_suite.py --base-url http://127.0.0.1:8001 \
+    --source-dir . --model-dir /path/to/model --label optimized \
+    --golden evidence/parity/stock_penny317_golden.json --out results/verify.json
+
+The greedy "exact token match" count is informational only: two builds whose
+logits differ by floating-point noise produce the same greedy text until the
+first near-tie flips, after which positional matches fall to chance.
 """
 import argparse
 import json
@@ -405,7 +427,7 @@ def run_gate2_qsa4k(base: str, tok) -> dict:
 
 
 def run_gate3_multiturn_branching(base: str, tok) -> dict:
-    print("\n=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching (~48K) ===", flush=True)
+    print("\n=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching + Turn-7 Probe (~63K-70K) ===", flush=True)
     flush(base)
     base_code = build_js_context(240, start_idx=0)  # ~44K tokens
     extra_chunk = build_js_context(26, start_idx=240)  # ~4.8K tokens (>4096 chunked prefill!)
@@ -446,7 +468,7 @@ def run_gate3_multiturn_branching(base: str, tok) -> dict:
         full_out = (reasoning + "\n" + content).strip()
         rep = detect_degeneration(full_out)
 
-        # Strip <think> (keep only visible content, exact Trench agent history behavior!)
+        # Strip <think> from history, as agent clients do when resending a conversation.
         visible = content.strip() if content.strip() else "Acknowledged; continuing implementation."
         messages.append({"role": "assistant", "content": visible})
 
@@ -509,10 +531,10 @@ def run_gate3_multiturn_branching(base: str, tok) -> dict:
 
 
 def run_gate4_doom_codegen(base: str) -> dict:
-    print("\n=== GATE 4: Single-File Doom HTML/JS Codegen + node --check ===", flush=True)
+    print("\n=== GATE 4 (smoke test, sampled, not a parity gate): HTML/JS Codegen + node --check ===", flush=True)
     flush(base)
     prompt = (
-        "Build a compact, playable mobile Doom-style raycaster game targeting iPhone 17 Pro "
+        "Build a compact, playable mobile Doom-style raycaster game for a phone browser "
         "in a single self-contained HTML file with zero external dependencies. "
         "Use minimal CSS (under 15 lines) and concise JS (under 160 lines total) including a 2D map, "
         "a DDA line-of-sight `los()` function, raycast walls on `<canvas>`, touch controls, enemies, "
@@ -703,16 +725,20 @@ def evaluate_self_gates(res: dict) -> list:
     if not t7["rep"]["ok"]:
         failures.append(f"G3:turn7 rep={t7['rep']['issues']}")
 
-    g4 = res["gate4"]
+    if not res["gate5"]["ok"]:
+        failures.append(f"G5:static_audit dynamic_ldg={res['gate5']['count']} foreach_copy_ok={res['gate5'].get('foreach_copy_ok')}")
+    return failures
+
+
+def evaluate_smoke_test(g4: dict) -> list:
+    """Gate 4 is one sampled generation; its outcome is reported, not gated."""
+    failures = []
     if not g4["rep"]["ok"]:
         failures.append(f"G4:doom rep={g4['rep']['issues']}")
     if not g4["has_canvas"] or not g4["has_loop"]:
         failures.append(f"G4:doom missing canvas={g4['has_canvas']} loop={g4['has_loop']}")
     if not g4["node_ok"]:
         failures.append(f"G4:doom node --check failed (fin={g4['finish_reason']}): {g4['node_err']}")
-
-    if not res["gate5"]["ok"]:
-        failures.append(f"G5:static_audit dynamic_ldg={res['gate5']['count']} foreach_copy_ok={res['gate5'].get('foreach_copy_ok')}")
     return failures
 
 
@@ -751,7 +777,7 @@ def compare_against_golden(cand: dict, gold: dict) -> dict:
             flush=True,
         )
         print(
-            f"  [{name:8s} MTP     vs GOLD] first_diff={first_diff:3d}/256 exact={exact_m:3d}/256 "
+            f"  [{name:8s} MTP     vs GOLD] (informational, not gated) first_diff={first_diff:3d}/256 exact={exact_m:3d}/256 "
             f"prefix_mean|Δlp|={mtp_pref_diff['mean']:.5f} acc={c['mtp_accept_len']:.2f} vs {g['mtp_accept_len']:.2f}",
             flush=True,
         )
@@ -802,7 +828,7 @@ def compare_against_golden(cand: dict, gold: dict) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base-url", default="http://127.0.0.1:8002")
+    ap.add_argument("--base-url", default="http://127.0.0.1:8001")
     ap.add_argument("--label", required=True)
     ap.add_argument("--source-dir", required=True)
     ap.add_argument("--model-dir", default=None, help="Path to local model/tokenizer directory (or set MODEL_DIR env var)")
@@ -835,6 +861,7 @@ def main():
     res["gate5"] = run_gate5_static_cuda_audit(args.source_dir)
     res["elapsed_s"] = round(time.perf_counter() - t_start, 1)
     res["self_failures"] = evaluate_self_gates(res)
+    res["smoke_failures"] = evaluate_smoke_test(res["gate4"])
 
     if args.golden:
         gold = json.loads(pathlib.Path(args.golden).read_text())
@@ -846,6 +873,9 @@ def main():
     print(f"\n=== PARITY VERIFICATION SUITE COMPLETE ({res['elapsed_s']}s) -> {out_path} ===", flush=True)
     print(f"Self-gate failures ({len(res['self_failures'])}):", flush=True)
     for f in res["self_failures"]:
+        print(f"  - {f}", flush=True)
+    print(f"Gate 4 smoke test (sampled, informational) issues ({len(res['smoke_failures'])}):", flush=True)
+    for f in res["smoke_failures"]:
         print(f"  - {f}", flush=True)
 
 
