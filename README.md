@@ -6,7 +6,7 @@ Use it if you run Qwen3.8-Flash-Next on one RTX PRO 6000, mostly one request at 
 
 ## Measured results
 
-Measured on 2026-12-01 from a clean clone of this repository at commit `0ae003570`, built from scratch. One RTX PRO 6000 Blackwell Workstation Edition at its 600 W limit (it drew 503 W on average and 544 W at most during decode, with no power or thermal throttling), Windows driver 621.14, WSL2 with a 64 GB VM and no swap, CUDA 13.3. One request at a time (C=1), fixed W4 speculation (NEXTN, 3 draft steps, 4 verify tokens) with the checkpoint's own MTP head, `RadixArk/Qwen3.8-Flash-Next-NVFP4` with the NVMe PLE overlay and the PLE table held in host RAM. Nine fresh prompts (3 code, 3 reasoning, 3 prose), 1,500 new tokens each, prefix cache flushed before every request. Each cell is the median of 9 runs (3 prompts × 3), range in parentheses. ms/round is decode time per verify round; tokens/round is how many tokens each round committed.
+Measured on 2026-12-01 from a clean clone of this repository at commit `0ae003570`, built from scratch. One RTX PRO 6000 Blackwell Workstation Edition at its 600 W limit (it drew 503 W on average and 544 W at most during decode, with no power or thermal throttling), Windows driver 621.14, WSL2 with a 64 GB VM and no swap, CUDA 13.3. One request at a time (C=1), fixed W4 speculation (NEXTN, 3 draft steps, 4 verify tokens) with the checkpoint's own MTP head, `RadixArk/Qwen3.8-Flash-Next-NVFP4` with the NVMe PLE overlay and the PLE table held in host RAM. Nine fresh prompts (3 code, 3 reasoning, 3 prose), 1,500 new tokens each, prefix cache flushed before every request. Each cell is the median of 9 runs (3 prompts × 3), range in parentheses. ms/round is decode time per verify round; tokens/round is how many tokens each round committed. Later commits renamed the fork's switches and made the RAM table default to `auto`; with every switch unset they run the same kernels ([SM120-SWITCHES.md](SM120-SWITCHES.md)).
 
 | Workload | Greedy tok/s | ms/round · tokens/round | Sampled tok/s | ms/round · tokens/round | Default chat client tok/s |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -14,7 +14,7 @@ Measured on 2026-12-01 from a clean clone of this repository at commit `0ae00357
 | Reasoning, thinking on | 333.0 (285.5–395.0) | 8.22 · 2.69 | 259.0 (237.8–392.2) | 8.62 · 2.22 | 342.1 (298.5–414.7) |
 | Prose, thinking off | 281.4 (261.7–300.7) | 7.87 · 2.21 | 239.2 (233.5–251.8) | 8.45 · 2.03 | 238.4 (220.0–248.0) |
 
-Greedy is temperature 0. Sampled is temperature 1.0, top_p 0.95, top_k 20. "Default chat client" is `/v1/chat/completions` with no sampling parameters, so the server defaults apply, including thinking on at medium effort; for the code and prose prompts most of those tokens are reasoning text. That column is the closest to what a chat client will show. The greedy code round time ranged from 7.65 to 8.38 ms.
+Greedy is temperature 0. Sampled is temperature 1.0, top_p 0.95, top_k 20. "Default chat client" is `/v1/chat/completions` with no sampling parameters, so the server defaults apply, including thinking on at medium effort; for the code and prose prompts most of those tokens are reasoning text. That column is the closest to what a chat client shows. Greedy code round time ranged from 7.65 to 8.38 ms.
 
 ### Against stock Penny Royal v3.1.7
 
@@ -50,9 +50,9 @@ Two haystacks of real, non-repeating text from this repository (97,878 and 98,44
 
 ## Accuracy and parity
 
-The parity suite (`scripts/pennyroyal/verify_parity_suite.py`) compares teacher-forced log-probabilities against a golden file recorded from stock v3.1.7 (`ed41c9dd0f`). Against the clean build it passes with 0 failures: |ΔNLL| 0.00071, 0.00031 and 0.00098 at 1K, 8K and 48K tokens, mean |Δlogprob| 0.021–0.024 and p99 0.47–0.52, within gates set from stock-against-stock run-to-run noise. <!-- RECONCILE: exact-match metric wording from the code worker --> The QSA length-boundary and needle check, the multi-turn cache check and the static kernel check also pass. One of the suite's self-checks, a long sampled code-generation task, hit its 6,144-token cap without producing a script block in that run, so its syntax check failed; it is not part of the cross-build verdict.
+The parity suite (`scripts/pennyroyal/verify_parity_suite.py`) feeds fixed reference text through the model (teacher-forced) and compares the log-probabilities with a golden file recorded from stock v3.1.7 (`ed41c9dd0f`) under the same flags ([evidence/parity/](evidence/parity/README.md)). On the audit's clean build the cross-build verdict is PASS with 0 failures: |ΔNLL| 0.00071, 0.00031 and 0.00098 on prompts of 1,315, 10,910 and 68,390 tokens, mean |Δlogprob| 0.021–0.024 and p99 0.47–0.52. That is within the suite's thresholds, which were set from the run-to-run noise of an earlier stock build (v2.5.1) against itself. The suite also prints greedy exact-token-match counts, which aren't quoted here: one near-tie token flips the rest of the greedy text, so the count swings between runs of the same build and says nothing about parity. The QSA length-boundary and needle check, the multi-turn cache check and the static kernel check also pass. The suite's code-generation smoke test, one sampled HTML game, is not a parity gate; in the audit run it hit its 6,144-token cap without producing a script block.
 
-This is parity with stock at the same settings, not with the original BF16 model. Dense projections that the checkpoint stores in BF16 run with 8-bit FP8 weights (`SGLANG_SM120_ONLINE_MXFP8=true`, set on both builds), and this fork's W8A16 GEMV kernels include an MXFP8 path (FP8 weights with one scale per 32 values) for some of them; the experts stay in the checkpoint's NVFP4. <!-- RECONCILE: confirm which dense layers run MXFP8 vs rowwise FP8 --> The fused kernels change accumulation order, so output is not bit-identical to stock. No task-level quality evaluation (GSM8K, KLD against BF16, tool-call suites) has been run on this build yet.
+This is parity with stock at the same settings, not with the original BF16 model. The experts stay in the checkpoint's NVFP4. The transformer projections that the checkpoint keeps in BF16, the HyperConnection mix weights and the LM head run as weight-only FP8 with one FP32 scale per output row: that is upstream's online FP8 conversion, which the launch forces on with `SGLANG_SM120_ONLINE_MXFP8=true` and which stock used too. The KV cache is FP8 (E4M3). <!-- RECONCILE: the fork's mxfp8_w8a16_gemv kernels (and the GDN/QSA/shared-expert fusions built on them) require one UE8M0 scale per 32 values in weight_scale_inv, which only MXFP8 checkpoints loaded through the FP8 config provide; the rowwise online-FP8 path stores a per-row scale elsewhere, so from the code they appear not to run in the measured configuration. SM120-SWITCHES.md says they serve the rowwise path. Confirm on the box (e.g. a counter or SGLANG_SM120_MXFP8_GEMV=0 A/B) and fix whichever text is wrong. --> The fused kernels change accumulation order, so output is not bit-identical to stock. No task-level quality evaluation (GSM8K, KLD against BF16, tool-call suites) has been run on this build yet.
 
 ## Images
 
@@ -60,7 +60,7 @@ Image input is supported through the same server path as upstream, and this fork
 
 ## Host RAM
 
-The per-layer embeddings (PLE) are a 47.68 GiB table that this build can hold in host RAM or stream from NVMe. `SGLANG_SSD_STREAM_RAM_TABLE` defaults to `auto`: it loads the table into RAM only when free memory covers it with margin, and otherwise streams from NVMe; `1` and `0` force one or the other. <!-- RECONCILE: auto default lands with the code worker's change; confirm wording against SM120-SWITCHES.md -->
+The per-layer embeddings (PLE) are a 47.68 GiB table that this build can hold in host RAM or stream from NVMe. `SGLANG_SSD_STREAM_RAM_TABLE` decides which. Unset or `auto`, the table goes into RAM only when available memory, the smaller of MemAvailable and the headroom under any cgroup v2 memory limit, is at least the table size plus 8 GiB; otherwise it streams from NVMe. Either way the server logs one line with the choice and the numbers. `1` or `0` forces RAM or NVMe, and any other value stops startup.
 
 In the 64 GB WSL2 VM above (62 GiB visible, no swap) the in-RAM table worked: it loaded in 87.8 s during startup, the server process peaked at 50.45 GiB, and the lowest available memory during the run was 6.97 GiB, with no swapping and no decode stalls. Streaming from NVMe costs 0–5%:
 
@@ -75,22 +75,49 @@ The build step compiles FlashInfer kernels and needs more than 5 GiB of free RAM
 
 ## Quickstart
 
-[QUICKSTART.md](QUICKSTART.md) takes you from nothing to a chat reply. In short:
+You need an RTX PRO 6000 Blackwell, Linux x86-64 or WSL2 (only WSL2 has been measured), the CUDA 13.3 toolkit, GCC/G++ 15, Rust and uv, and local NVMe space for the checkpoint plus a ~48 GiB PLE overlay. This is a native build only: upstream's container image runs stock Penny Royal, not this code. [QUICKSTART.md](QUICKSTART.md) has the machine checks, client setup (Open WebUI, Claude Code) and troubleshooting. In short:
 
-- **You need** an RTX PRO 6000 Blackwell, Linux x86-64 or WSL2 (only WSL2 has been measured), CUDA 13.3, GCC/G++ 15, Rust, uv and Python 3.12, and local NVMe space for the checkpoint plus a ~48 GiB PLE overlay. This is a native build only: upstream's container image runs stock Penny Royal, not this code.
-- **Steps:** clone this repository; install the Python package and compile the FlashInfer kernels; install the NVMe PLE reader; download `RadixArk/Qwen3.8-Flash-Next-NVFP4` and prepare its PLE overlay; launch; send a test request.
-- **Time:** on the audit machine the build took about 18 minutes (4.5 minutes of dependencies, 13.3 minutes of FlashInfer kernels). The first launch compiles kernels and took 771 s, including loading the in-RAM table; a later launch with warm kernel caches and the table on NVMe took 338 s. <!-- RECONCILE: confirm build and launch times against QUICKSTART.md -->
+```bash
+git clone https://github.com/IngeniousIdiocy/pennyroyal-qwen38-flash-optimized.git
+cd pennyroyal-qwen38-flash-optimized
+bash scripts/pennyroyal/setup_sm120.sh     # .venv, editable build, FlashInfer kernels, NVMe PLE reader
 
-Server flags worth knowing <!-- RECONCILE: check against the final launch script -->:
+hf download RadixArk/Qwen3.8-Flash-Next-NVFP4 \
+  --revision 7b719225242aacd3dbd3f9407468c2ee9a9d2594 \
+  --local-dir /path/to/Qwen3.8-Flash-Next-NVFP4
+.venv/bin/python scripts/pennyroyal/prepare_ple_nvme.py \
+  --source /path/to/Qwen3.8-Flash-Next-NVFP4 \
+  --output /path/on/local-nvme/flash-next-ple
 
-- `--speculative-num-steps 3 --speculative-num-draft-tokens 4`: fixed W4, the setting everything on this page was measured with.
-- `--moe-runner-backend marlin`: the fast MoE kernels need it. `--speculative-moe-runner-backend flashinfer_cutlass` keeps the draft layer on FlashInfer.
-- `--speculative-token-map configs/pennyroyal/frspec/flash-next-64k.pt`: FR-Spec's reduced draft vocabulary, from upstream.
-- `--context-length 262144 --mem-fraction-static 0.981 --max-running-requests 4`: the memory figures above were taken with these.
-- `--default-chat-template-kwargs '{"enable_thinking":true,"preserve_thinking":true,"reasoning_effort":"medium"}'`: thinking is on unless the request turns it off.
-- `--host 127.0.0.1`: a client in a Docker container (Open WebUI, for example) cannot reach that; bind `0.0.0.0` on a trusted network.
+MODEL_DIR=/path/on/local-nvme/flash-next-ple bash scripts/pennyroyal/launch_sm120.sh
+```
 
-Every fast path has a switch that falls back to upstream's code; [SM120-SWITCHES.md](SM120-SWITCHES.md) lists them.
+The server then answers on `127.0.0.1:8001` (OpenAI API under `/v1`, Anthropic Messages at `/v1/messages`) as model `Qwen3.8-Flash-Next-PennyRoyal`. On the audit machine the build took about 18 minutes, 13.3 of them compiling FlashInfer kernels. The first launch compiles more kernels and took 771 s, including loading the in-RAM table; a later launch with warm kernel caches and the table on NVMe took 338 s. <!-- RECONCILE: build and launch times; box worker is re-measuring -->
+
+`launch_sm120.sh` starts the exact configuration measured on this page. You can override `HOST` (default `127.0.0.1`; a client in a Docker container needs `0.0.0.0`, which exposes the server to your network), `PORT` (`8001`), `CONTEXT_LENGTH` (`262144`), `CACHE_DIR` (`.cache` in the repository), `SERVED_MODEL_NAME`, `SOURCE_MODEL_DIR` (the original checkpoint; when set, the overlay is checked against it before startup) and `SGLANG_SSD_STREAM_RAM_TABLE`; extra arguments go to the server. What it sets:
+
+- Speculation: `--speculative-algorithm NEXTN --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4` (fixed W4, the checkpoint's MTP head) with `--speculative-token-map configs/pennyroyal/frspec/flash-next-64k.pt` (FR-Spec, from upstream).
+- MoE: `--moe-runner-backend marlin`, which the fast MoE kernels need, and `--speculative-moe-runner-backend flashinfer_cutlass` for the draft layer.
+- Memory: `--quantization modelopt_fp4 --kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.981 --max-running-requests 4 --max-mamba-cache-size 24 --page-size 64 --chunked-prefill-size 4096`.
+- Linear attention and cache: `--linear-attn-decode-backend flashinfer --linear-attn-prefill-backend flashinfer --mamba-radix-cache-strategy extra_buffer --mamba-ssm-dtype bfloat16 --mamba-track-interval 64 --gdn-mtp-cache-mode none`.
+- Chat: `--reasoning-parser qwen3 --tool-call-parser qwen3_coder` and thinking on at medium effort unless a request turns it off (`--default-chat-template-kwargs '{"enable_thinking":true,"preserve_thinking":true,"reasoning_effort":"medium"}'`).
+- Environment: `SGLANG_PLUGINS=ssd_stream PENNY_PLE_BACKEND=nvme` (the NVMe PLE reader, found first on `PYTHONPATH` in `.ple-nvme`), `SGLANG_SM120_ONLINE_MXFP8=true`, `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`, `SGLANG_MAMBA_CONV_DTYPE=bfloat16`, `SGLANG_MM_PREPROCESS_DEVICE=cpu`, and it unsets `PYTORCH_CUDA_ALLOC_CONF` (expandable segments break on WSL2).
+
+Every fast path has a switch; off means the call site runs Penny Royal v3.1.7's code. `1`, `true`, `yes` or `on` enables a switch and `0`, `false`, `no` or `off` disables it; setting a pre-rename name stops startup and prints the new one. The ones you are most likely to want:
+
+| Variable | Default | What it controls |
+| --- | --- | --- |
+| `SGLANG_SSD_STREAM_RAM_TABLE` | `auto` | PLE table in host RAM or streamed from NVMe (`1` / `0` / `auto`, see [Host RAM](#host-ram)) |
+| `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP` | off (the launcher sets `1`) | PLE row staging overlapped with CUDA graph replay |
+| `SGLANG_SM120_MOE_MARLIN_GEMV` | on | GEMV for the NVFP4 Marlin-layout experts at small batch |
+| `SGLANG_SM120_MOE_COLAUNCH` | on | router, shared expert and routed experts co-launched |
+| `SGLANG_SM120_FUSED_CONV_GDN` | on | fused Conv1D + GDN decode |
+| `SGLANG_SM120_HC_MIX_CUDA` | on | CUDA HyperConnection mix |
+| `SGLANG_SM120_QSA_SPARSE_GQA_DECODE` | on | QSA sparse GQA decode |
+| `SGLANG_SM120_FAST_TOPK_SPLITK` | on | split-K top-k for QSA index selection |
+| `SGLANG_SM120_FUSED_FP8_KV_STORE` | on | FP8 quantization fused with the paged KV store |
+
+[SM120-SWITCHES.md](SM120-SWITCHES.md) lists all of them with their fallbacks.
 
 ## What's inside
 
@@ -98,7 +125,7 @@ Kernels are in `python/sglang/kernels/jit/csrc/`; `git diff pennyroyal-v3.1.7..H
 
 - **MoE decode:** `moe/moe_w4a16_marlin_gemv_sm120.cuh` (NVFP4 experts in the Marlin layout, for small decode and verify batches), `moe/bf16_moe_gemv_sm120.cuh`, `moe/moe_colaunch_sm120.cuh` (routed and shared experts launched together), `moe/router_gemv_topk10_sm120.cuh` (router GEMV fused with top-10 selection), `moe/align_small_m.cuh`, `moe/moe_topk_sum_shared_gate.cuh`.
 - **Linear attention and hyper-connections:** `mamba/fused_conv1d_gdn_decode_sm120.cuh`, `elementwise/hc_mix_sm120.cuh`, `elementwise/hc_combine_apply_norm.cuh`, `elementwise/qwen4_ple_post_sm120.cuh`, which replace many small per-layer launches inside the CUDA graphs.
-- **Dense GEMV:** `gemm/bf16_gemv_sm120.cuh`, `gemm/mxfp8_w8a16_gemv_sm120.cuh`, `gemm/mxfp8_w8a16_gemv_silu_sm120.cuh`.
+- **Dense GEMV:** `gemm/bf16_gemv_sm120.cuh` for small-batch BF16 linears, and W8A16 GEMVs for MXFP8 weights (one scale per 32 values) in `gemm/mxfp8_w8a16_gemv_sm120.cuh` and `gemm/mxfp8_w8a16_gemv_silu_sm120.cuh`, with GDN-norm, QSA-gate and SiLU fusions. <!-- RECONCILE: whether the MXFP8 GEMVs run in the measured configuration; see the note under Accuracy and parity -->
 - **QSA sparse attention and KV:** split-K radix top-k in upstream's `elementwise/fast_topk.cuh`, `attention/qsa_compact_kv_sm120.cuh`, `attention/qsa_sparse_gqa_decode_sm120.cuh`, and a fused FP8 KV store, `elementwise/kvcache_fp8_store_sm120.cuh`.
 - **In-place Marlin repack:** `marlin_utils_fp4.py` and `gptq_marlin_repack.py` repack each expert into its own storage, and `modelopt_quant.py` skips the FlashInfer blockscale copies the Marlin backend doesn't use.
 - **Multimodal:** the rotary position offset stays on the GPU during decode (`forward_batch_info.py`).
@@ -106,7 +133,7 @@ Kernels are in `python/sglang/kernels/jit/csrc/`; `git diff pennyroyal-v3.1.7..H
 
 Not covered yet:
 
-- There are no unit tests for the new kernels. The checks are the end-to-end parity suite and the benchmarks.
+- Kernel-level tests, which check each fast kernel against its fallback path, are new and have not yet been run as part of an audit; the audited checks are the end-to-end parity suite and the benchmarks. <!-- RECONCILE: finalize once the kernel tests land and have been run on the card -->
 - HiCache/NIXL, 524K context with YaRN, two GPUs, DFlash2 and the 27B profile have not been tested with these kernels.
 - Image decode speed is unverified, and nothing above one concurrent request was measured in the audit.
 - Only one card has been measured: a Workstation Edition at 600 W under WSL2. Native Linux, Max-Q cards and lower power limits are untested.
@@ -129,10 +156,24 @@ Where others are ahead: hyperburst publishes 391.8–399.4 tok/s at C=1 (its nor
 
 ## Reproduce it
 
-- `evidence/audit-2026-12-01/` holds the raw outputs behind every number on this page, the conditions and the exact commands.
-- `scripts/pennyroyal/bench_decode.py` is the decode, long-context and image benchmark client, with `greedy`, `sampled` and `default` presets. <!-- RECONCILE: bench_decode.py invocation and output location -->
-- `scripts/pennyroyal/verify_parity_suite.py` is the parity suite. It needs a golden file from a stock v3.1.7 server; [QUICKSTART.md](QUICKSTART.md) explains how to make one.
-- [QUICKSTART.md](QUICKSTART.md) covers the build and launch.
+[evidence/audit-2026-12-01/](evidence/audit-2026-12-01/README.md) holds the raw outputs behind every number on this page, the conditions, the server logs and the scripts the audit ran. To measure your own card against a running server:
+
+```bash
+# decode at C=1: 3 code, 3 reasoning, 3 prose prompts (--sampling greedy | sampled | default)
+.venv/bin/python scripts/pennyroyal/bench_decode.py --suite text --sampling greedy \
+  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --out results/bench_text.json
+# ~99K-token haystacks: cold prefill, cached decode, needle recall
+.venv/bin/python scripts/pennyroyal/bench_decode.py --suite longctx --sampling greedy \
+  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --out results/bench_longctx.json
+# power, clocks and throttle reasons beside a run, every 500 ms (Ctrl-C to stop)
+bash scripts/pennyroyal/gpu_power_log.sh results/power.csv 500
+# parity against the shipped stock v3.1.7 golden (gate 4 needs node on PATH)
+.venv/bin/python scripts/pennyroyal/verify_parity_suite.py \
+  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --source-dir . --label mine \
+  --golden evidence/parity/stock_penny317_golden.json --out results/parity.json
+```
+
+`bench_decode.py` uses the audit's method and presets (greedy, sampled, and `default` for whatever the server's own defaults are); greedy and sampled text and long-context runs need `--model-dir` for the tokenizer. `--suite mm` runs a two-image conversation. Both clients default to `http://127.0.0.1:8001` (`--base-url` to change it).
 
 If you run it, I'd like to see the results: open an issue with your card variant, power limit, OS, sampling settings and the raw output.
 
