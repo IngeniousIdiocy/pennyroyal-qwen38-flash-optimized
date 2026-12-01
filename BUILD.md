@@ -1,5 +1,11 @@
 # Build SGLang for NVIDIA RTX PRO 6000 Blackwell (SM120)
 
+> **This repository (pennyroyal-qwen38-flash-optimized):** follow
+> [QUICKSTART.md](QUICKSTART.md) to build and run this fork. It runs the steps
+> below inside this checkout (`scripts/pennyroyal/setup_sm120.sh`). The rest of
+> this page is upstream Penny Royal's build documentation; its clone command
+> and container image give you stock Penny Royal, not this fork.
+
 These instructions build and install Penny Royal for Qwen3.8-27B/DFlash2
 and Qwen3.8 Flash-Next on RTX PRO 6000 Blackwell, TP1 or TP2. Choose [Fresh install](#fresh-install) for a new environment or
 [Update an existing install](#update-an-existing-install) for a working setup.
@@ -47,7 +53,7 @@ uv python install 3.12.13
 uv venv --python 3.12.13 .venv
 source .venv/bin/activate
 uv pip install pip "setuptools>=61.0" "setuptools-rust>=1.10" \
-  "setuptools-scm>=8.0" wheel build ninja
+  "setuptools-scm>=8.0" wheel build ninja wheel_stub
 
 source scripts/pennyroyal/build-env.sh
 
