@@ -45,7 +45,7 @@ the same clock-event bitmask (0x400) as at idle.
 
 100K context (`--suite longctx`, greedy): cold prefill 4,617 and 5,544 tok/s
 on 99,071- and 98,869-token haystacks; needle recall 20 of 20; decode on the
-cached prefix, code 358.8 (338.9–372.3) and prose 242.5 (234.9–246.1), n = 3.
+cached prefix (runs 2 and 3 of 3), code 348.9 (338.9–358.8) and prose 240.5 (234.9–246.1), n = 2.
 
 Multimodal (`--suite mm`, two PNG screenshots in turn 1 and a follow-up turn 2, 1,024 tokens each): turn 1
 239.4 (236.6–239.4), turn 2 with the image prefix cached 233.9 (211.8–246.0),
