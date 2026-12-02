@@ -59,5 +59,5 @@ else
   PYTHON="$PWD/.venv/bin/python" bash tools/ple_nvme/install.sh
 fi
 
-echo "Build complete. Next: prepare the NVMe PLE overlay (QUICKSTART.md step 4), then"
+echo "Build complete. Next: prepare the NVMe PLE overlay (QUICKSTART.md step 3), then"
 echo "  MODEL_DIR=/path/to/prepared-overlay bash scripts/pennyroyal/launch_sm120.sh"

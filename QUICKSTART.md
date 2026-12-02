@@ -13,10 +13,10 @@ Not tested here: native Linux, other SM120 cards, multi-GPU.
 | Need | Check | Notes |
 |---|---|---|
 | SM120 GPU, 96 GB | `nvidia-smi --query-gpu=name,memory.total --format=csv` | On WSL2 use `/usr/lib/wsl/lib/nvidia-smi` if it is not on PATH. |
-| Driver for CUDA 13.x | `nvidia-smi` header shows CUDA Version 13.x | |
-| CUDA toolkit 13.3 | `nvcc --version` | Other versions are untested. |
+| Driver for CUDA 13.x | `nvidia-smi` header shows CUDA Version 13.x | WSL2 prints it as `CUDA UMD Version`. |
+| CUDA toolkit 13.3 | `/usr/local/cuda/bin/nvcc --version` | Other versions are untested. The scripts put `/usr/local/cuda/bin` on PATH themselves. |
 | gcc 15 | `gcc-15 --version && g++-15 --version` | Used for the CUDA and JIT builds. |
-| uv | `uv --version` | Installs Python 3.12.13 and the venv. |
+| uv | `uv --version` (or `~/.local/bin/uv --version`) | Installs Python 3.12.13 and the venv. The setup script adds `~/.local/bin` to PATH. |
 | Rust | `cargo --version` | Builds the NVMe PLE reader. |
 | Host RAM visible to Linux | `grep -E 'MemTotal\|MemAvailable' /proc/meminfo` | WSL2 gives Linux 50 % of host RAM unless `.wslconfig` sets `memory=`. See the RAM table note below. |
 | Free RAM while building | same | FlashInfer's build wants more than 5 GiB free. |
@@ -47,7 +47,7 @@ against the CUDA 13.0 PyTorch index, builds FlashInfer from the pinned source
 ## 3. Get the checkpoint and prepare the PLE overlay
 
 ```bash
-hf download RadixArk/Qwen3.8-Flash-Next-NVFP4 \
+.venv/bin/hf download RadixArk/Qwen3.8-Flash-Next-NVFP4 \
   --revision 7b719225242aacd3dbd3f9407468c2ee9a9d2594 \
   --local-dir /path/to/Qwen3.8-Flash-Next-NVFP4
 
@@ -68,8 +68,8 @@ SOURCE_MODEL_DIR=/path/to/Qwen3.8-Flash-Next-NVFP4 \
 bash scripts/pennyroyal/launch_sm120.sh
 ```
 
-The first start compiles kernels and captures CUDA graphs: about 13 minutes.
-Later starts take 5–6 minutes (the RAM table, if used, loads in 43–88 s of
+The first start compiles kernels and captures CUDA graphs: 11–13 minutes.
+Later starts take 5–8 minutes (the RAM table, if used, loads in 30–88 s of
 that). The server is ready when the log shows `The server is fired up`.
 `SOURCE_MODEL_DIR` is optional; it checks the overlay against the checkpoint
 before starting. Other overrides (`HOST`, `PORT`, `CONTEXT_LENGTH`,
@@ -81,7 +81,7 @@ Smoke test:
 ```bash
 curl -s http://127.0.0.1:8001/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"Qwen3.8-Flash-Next-PennyRoyal","messages":[{"role":"user","content":"Write a haiku about GPUs."}],"max_tokens":256}'
+  -d '{"model":"Qwen3.8-Flash-Next-PennyRoyal","messages":[{"role":"user","content":"Write a haiku about GPUs."}],"max_tokens":256,"chat_template_kwargs":{"enable_thinking":false}}'
 ```
 
 ## 5. Connect a client
@@ -125,6 +125,22 @@ compares teacher-forced log-probabilities; the greedy exact-match counts it
 prints are informational (see [evidence/parity/README.md](evidence/parity/README.md)).
 The commands and results of the 2026-12-01 audit are in
 [evidence/audit-2026-12-01/](evidence/audit-2026-12-01/README.md).
+
+## Running the kernel tests
+
+Each SM120 kernel is compared with the path it replaces (or plain PyTorch) at
+the model's shapes; the switch-plumbing test runs on the CPU. Stop the server
+first: the tests need a few GB of GPU memory.
+
+```bash
+uv pip install --python .venv/bin/python pytest   # once; setup does not install it
+.venv/bin/python -m pytest test/registered/jit/sm120 -v
+```
+
+About 5 minutes on the first run (most of it compiling kernels into
+`~/.cache/sglang/jit`), under a minute (44 s) later. Without an SM120 GPU the kernel
+tests skip and only the CPU test runs. What each file covers, and which fast
+paths only the end-to-end parity suite covers: [SM120-SWITCHES.md](SM120-SWITCHES.md#kernel-tests).
 
 ## Troubleshooting
 
