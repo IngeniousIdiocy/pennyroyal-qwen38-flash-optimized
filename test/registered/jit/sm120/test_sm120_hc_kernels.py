@@ -138,21 +138,29 @@ def test_hc_combine_apply_norm(hc_weights, m):
 
 
 @pytest.mark.parametrize("with_inject", [False, True])
-def test_hc_mix_cn(hc_weights, with_inject):
-    """SGLANG_SM120_HC_CN_MIX_FUSE (M = 1): combine with the previous alpha, next norm, next mix (and next alpha) in one kernel."""
+@pytest.mark.parametrize("m", [1, 2, 3, 4])
+def test_hc_mix_cn(hc_weights, m, with_inject):
+    """SGLANG_SM120_HC_CN_MIX_FUSE (M = 1..4): combine with the previous alpha, next norm, next mix (and next alpha) in one kernel."""
     from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
         hc_mix_cn_sm120,
         hc_mix_cn_sm120_supported,
         hc_mix_cn_sm120_with_inject,
     )
+    from sglang.srt.environ import envs
 
     w = hc_weights
-    m = 1
-    gen = torch.Generator().manual_seed(77)
+    gen = torch.Generator().manual_seed(77 + m)
     block_out = torch.randn((m, HS), generator=gen).to(torch.bfloat16).to(DEVICE)
     residual = (torch.randn((m, D), generator=gen) * 4).to(torch.bfloat16).to(DEVICE)
     prev_alpha = (2 * torch.sigmoid(torch.randn((m, HC), generator=gen))).float().to(DEVICE)
-    assert hc_mix_cn_sm120_supported(block_out, residual, prev_alpha, w["norm_w"], w["w_down"], w["w_up"], HC, HS)
+    with envs.SGLANG_SM120_HC_CN_MAX_M.override(1):
+        assert hc_mix_cn_sm120_supported(
+            block_out, residual, prev_alpha, w["norm_w"], w["w_down"], w["w_up"], HC, HS
+        ) == (m == 1)
+    with envs.SGLANG_SM120_HC_CN_MAX_M.override(4):
+        assert hc_mix_cn_sm120_supported(
+            block_out, residual, prev_alpha, w["norm_w"], w["w_down"], w["w_up"], HC, HS
+        )
     r, r_bound, n, n_bound = _combine_norm_reference(block_out, residual, prev_alpha, torch.zeros_like(prev_alpha), w["norm_w"])
     n_bf16 = bf16_round(n)
     mix_ref, mix_bound = _mix_reference(n_bf16, w, dxn=n_bound)
@@ -162,14 +170,14 @@ def test_hc_mix_cn(hc_weights, with_inject):
         )
         alpha_ref, alpha_err = _alpha_reference(n_bf16, w["inject"])
         alpha_err = alpha_err + 0.5 * (n_bound @ w["inject"].float().abs().T) / HC
-        assert_within("cn next alpha", alpha, alpha_ref, alpha_err)
+        assert_within(f"cn next alpha M={m}", alpha, alpha_ref, alpha_err)
     else:
         out, out_r, out_n = hc_mix_cn_sm120(
             block_out, residual, prev_alpha, w["norm_w"], 1e-6, w["w_down"], w["w_up"], HC, HS
         )
-    assert_within("cn out_r", out_r, r, r_bound)
-    assert_within("cn out_n", out_n, n, n_bound)
-    assert_within("cn mixed", out, mix_ref, mix_bound)
+    assert_within(f"cn out_r M={m}", out_r, r, r_bound)
+    assert_within(f"cn out_n M={m}", out_n, n, n_bound)
+    assert_within(f"cn mixed M={m}", out, mix_ref, mix_bound)
 
 
 if __name__ == "__main__":

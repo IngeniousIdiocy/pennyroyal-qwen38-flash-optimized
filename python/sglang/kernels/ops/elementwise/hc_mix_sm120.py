@@ -140,7 +140,8 @@ def hc_mix_cn_sm120_supported(
     if block_output.dim() != 2 or residual.dim() != 2 or prev_alpha.dim() != 2:
         return False
     M = block_output.shape[0]
-    if not (1 <= M <= _CN_MAX_M):
+    cn_max_m = min(8, envs.SGLANG_SM120_HC_CN_MAX_M.get())
+    if not (1 <= M <= cn_max_m):
         return False
     if (
         block_output.shape != (M, 2560)

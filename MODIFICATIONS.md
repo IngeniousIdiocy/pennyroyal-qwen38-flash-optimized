@@ -18,16 +18,16 @@ it under `kernels/ops/`. Each wrapper has an on/off switch documented in
 | HyperConnection | `elementwise/hc_mix_sm120.cuh`, `elementwise/hc_combine_apply_norm.cuh` | `elementwise/hc_mix_sm120.py`, `elementwise/hc_combine_apply_norm.py` |
 | FP8 KV store | `elementwise/kvcache_fp8_store_sm120.cuh` | `elementwise/kvcache_fp8_store.py` |
 | PLE post-processing | `elementwise/qwen4_ple_post_sm120.cuh` | `elementwise/qwen4_ple_post_sm120.py` |
-| Dense GEMV | `gemm/bf16_gemv_sm120.cuh`, `gemm/mxfp8_w8a16_gemv_sm120.cuh`, `gemm/mxfp8_w8a16_gemv_silu_sm120.cuh` | `gemm/bf16_gemv_sm120.py`, `gemm/mxfp8_w8a16_gemv.py`, `gemm/mxfp8_w8a16_gemv_silu.py` |
+| Dense GEMV | `gemm/bf16_gemv_sm120.cuh`, `gemm/mxfp8_w8a16_gemv_sm120.cuh` (MXFP8 & row-wise FP8 + fusions), `gemm/mxfp8_w8a16_gemv_silu_sm120.cuh` (MXFP8 & row-wise FP8 fused gate_up + SiLU) | `gemm/bf16_gemv_sm120.py`, `gemm/mxfp8_w8a16_gemv.py`, `gemm/mxfp8_w8a16_gemv_silu.py` |
 | GDN decode | `mamba/fused_conv1d_gdn_decode_sm120.cuh` | `mamba/fused_conv1d_gdn_decode_sm120.py` |
-| MoE | `moe/moe_w4a16_marlin_gemv_sm120.cuh`, `moe/bf16_moe_gemv_sm120.cuh`, `moe/moe_colaunch_sm120.cuh`, `moe/moe_topk_sum_shared_gate.cuh`, `moe/router_gemv_topk10_sm120.cuh`, `moe/align_small_m.cuh` | `moe/moe_w4a16_gemv.py`, `moe/bf16_moe_gemv.py`, `moe/moe_colaunch_sm120.py`, `moe/moe_sum_shared_gate.py`, `moe/router_gemv_topk10.py`, `moe/moe_align_small_m.py` |
+| MoE | `moe/moe_w4a16_marlin_gemv_sm120.cuh`, `moe/bf16_moe_gemv_sm120.cuh`, `moe/moe_colaunch_sm120.cuh` (MXFP8 & row-wise FP8, M = 1..4), `moe/moe_topk_sum_shared_gate.cuh`, `moe/router_gemv_topk10_sm120.cuh`, `moe/align_small_m.cuh` | `moe/moe_w4a16_gemv.py`, `moe/bf16_moe_gemv.py`, `moe/moe_colaunch_sm120.py`, `moe/moe_sum_shared_gate.py`, `moe/router_gemv_topk10.py`, `moe/moe_align_small_m.py` |
 
 ## Changed upstream kernel files
 
 - `kernels/jit/csrc/elementwise/fast_topk.cuh`, `kernels/ops/elementwise/fast_topk.py`: split-K radix top-k for long rows.
 - `kernels/ops/attention/fla/layernorm_gated.py`: strided 3-D gate input, so the gate can be a view.
 - `kernels/ops/attention/triton_gdn_fused_proj.py`: q/k/v/z/b/a as views of the fused projection for small batches.
-- `kernels/ops/gemm/sm120_online_fp8.py`: cache eviction hints on two loads.
+- `kernels/ops/gemm/sm120_online_fp8.py`: cache eviction hints on two loads; optional dispatch of `rowwise_fp8_lm_head_logits` to the SM120 CUDA row-wise FP8 GEMV (`SGLANG_SM120_ROWWISE_FP8_GEMV`).
 - `kernels/ops/mamba/mamba_state_indices_triton.py`: the replay-prep kernel also copies the optional track indices; docstring shortened.
 - `kernels/ops/quantization/gptq_marlin_repack.py`: repack into caller-provided storage (in-place NVFP4 Marlin repack).
 - `kernels/ops/speculative/__init__.py`: registers `sparse_verify.sparse_target_probs` and `sparse_verify.tree_speculative_sampling_target_only_sparse`.
@@ -53,7 +53,7 @@ it under `kernels/ops/`. Each wrapper has an on/off switch documented in
 - `srt/environ.py`: registers every switch this fork adds, adds the on/off parsers `EnvSwitch` / `EnvOptionalSwitch`, and stops startup when a renamed switch is set. The env-reading lines of the wrappers and runtime files above now go through `envs`; nothing else in them changed.
 - `srt/plugins/__init__.py`: stops startup when `PENNY_PLE_BACKEND=nvme` and the NVMe PLE reader plugin did not load.
 - `scripts/pennyroyal/verify_parity_suite.py` (new in this fork): documented, gate 4 reported as a smoke test, default port 8001.
-- New: `scripts/pennyroyal/setup_sm120.sh`, `launch_sm120.sh`, `bench_decode.py`, `gpu_power_log.sh`; `QUICKSTART.md`, `SM120-SWITCHES.md`, `NOTICE`, this file; `evidence/parity/` (stock v3.1.7 parity golden) and `evidence/audit-2026-12-01/` (independent audit logs).
+- New: `scripts/pennyroyal/setup_sm120.sh`, `launch_sm120.sh`, `bench_decode.py`, `bench_group_b_kernels.py` (rotating >= 4x L2 CUDA-graph kernel microbenchmark inspired by `hyperburst`, Apache-2.0), `gpu_power_log.sh`; `QUICKSTART.md`, `SM120-SWITCHES.md`, `NOTICE`, this file; `evidence/parity/` (stock v3.1.7 parity golden) and `evidence/audit-2026-12-01/` (independent audit logs).
 - Changed: `BUILD.md` (quickstart pointer, `wheel_stub` step), `NVME-PLE.md` and `configs/pennyroyal/ple-backend.sh` (reader version), `scripts/pennyroyal/check_ple_nvme.py` (expected reader version), `PROVENANCE.md` (section on this fork), `README.md`.
 
 ## NVMe PLE reader (`tools/ple_nvme/`)

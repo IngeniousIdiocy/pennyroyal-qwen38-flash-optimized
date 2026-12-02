@@ -96,11 +96,11 @@ struct MoeRouterSharedUpParams {
   const __nv_bfloat16* __restrict__ router_w;  // [512, 2560] BF16
   float* __restrict__ logits_buf;              // [M, 512] FP32 (BF16-rounded exact!)
   const uint8_t* __restrict__ sh_gu_w;         // [1280, 2560] FP8
-  const uint8_t* __restrict__ sh_gu_s;         // [1280, 80] UE8M0
+  const void* __restrict__ sh_gu_s;            // [1280, 80] UE8M0 or [1280] FP32 (row-wise)
   __nv_bfloat16* __restrict__ sh_mid;          // [M, 640] BF16
 };
 
-template <int kM, bool kUsePDL>
+template <int kM, bool kRowwise, bool kUsePDL>
 __global__ __launch_bounds__(160) void moe_router_shared_up_160t_pdl_kernel(
     const MoeRouterSharedUpParams __grid_constant__ params) {
   using namespace device;
@@ -187,12 +187,23 @@ __global__ __launch_bounds__(160) void moe_router_shared_up_160t_pdl_kernel(
   const int64_t row_u = static_cast<int64_t>(n + kNHalf);
 
   const uint4 wg_vec = sm120_ld_moe_u4<true>(params.sh_gu_w + row_g * K + t_byte_off);
-  const uint8_t sg_u8 = __ldg(params.sh_gu_s + row_g * kKScales + t_blk_off);
   const uint4 wu_vec = sm120_ld_moe_u4<true>(params.sh_gu_w + row_u * K + t_byte_off);
-  const uint8_t su_u8 = __ldg(params.sh_gu_s + row_u * kKScales + t_blk_off);
 
-  const float scale_g = ue8m0_to_fp32(sg_u8);
-  const float scale_u = ue8m0_to_fp32(su_u8);
+  float scale_g = 1.0f;
+  float scale_u = 1.0f;
+  if constexpr (kRowwise) {
+    if (tid < kM) {
+      const float* __restrict__ s_f32 = static_cast<const float*>(params.sh_gu_s);
+      scale_g = s_f32[row_g];
+      scale_u = s_f32[row_u];
+    }
+  } else {
+    const uint8_t* __restrict__ s_u8 = static_cast<const uint8_t*>(params.sh_gu_s);
+    const uint8_t sg_u8 = __ldg(s_u8 + row_g * kKScales + t_blk_off);
+    const uint8_t su_u8 = __ldg(s_u8 + row_u * kKScales + t_blk_off);
+    scale_g = ue8m0_to_fp32(sg_u8);
+    scale_u = ue8m0_to_fp32(su_u8);
+  }
   float2 wg_f[8], wu_f[8];
   unpack_fp8x16_to_f2(wg_vec, wg_f);
   unpack_fp8x16_to_f2(wu_vec, wu_f);
@@ -207,8 +218,13 @@ __global__ __launch_bounds__(160) void moe_router_shared_up_160t_pdl_kernel(
     const uint4 x_hi = *reinterpret_cast<const uint4*>(xm + 8);
     float dg, du;
     dot16_bf16_dual_f2(x_lo, x_hi, wg_f, wu_f, dg, du);
-    acc_g[m] = dg * scale_g;
-    acc_u[m] = du * scale_u;
+    if constexpr (kRowwise) {
+      acc_g[m] = dg;
+      acc_u[m] = du;
+    } else {
+      acc_g[m] = dg * scale_g;
+      acc_u[m] = du * scale_u;
+    }
   }
 
   __shared__ float smem_g[kM][5];
@@ -225,8 +241,12 @@ __global__ __launch_bounds__(160) void moe_router_shared_up_160t_pdl_kernel(
   __syncthreads();
 
   if (tid < kM) {
-    const float g = smem_g[tid][0] + smem_g[tid][1] + smem_g[tid][2] + smem_g[tid][3] + smem_g[tid][4];
-    const float u = smem_u[tid][0] + smem_u[tid][1] + smem_u[tid][2] + smem_u[tid][3] + smem_u[tid][4];
+    float g = smem_g[tid][0] + smem_g[tid][1] + smem_g[tid][2] + smem_g[tid][3] + smem_g[tid][4];
+    float u = smem_u[tid][0] + smem_u[tid][1] + smem_u[tid][2] + smem_u[tid][3] + smem_u[tid][4];
+    if constexpr (kRowwise) {
+      g *= scale_g;
+      u *= scale_u;
+    }
     const float sg = g / (1.0f + __expf(-g));
     params.sh_mid[static_cast<int64_t>(tid) * kNHalf + n] = __float2bfloat16(sg * u);
   }
@@ -238,7 +258,7 @@ __global__ __launch_bounds__(160) void moe_router_shared_up_160t_pdl_kernel(
 // KERNEL 2: Co-launched W13tk (400 CTAs) + Shared Expert Down (320 CTAs)
 // Total grid = (720, M) x 160 threads on current_stream (ZERO alt_stream!)
 // - bid < 400: exact W13tk_m7 (40 subtiles x 10 expert slots)
-// - bid >= 400: exact shared_down (2560 x 640 MXFP8: 8 rows/CTA x 20 thr/row = 160 thr!)
+// - bid >= 400: exact shared_down (2560 x 640 MXFP8 or row-wise FP8: 8 rows/CTA x 20 thr/row)
 // - Optional early PDL trigger at kt==kTriggerKT so W2_from_logits prefetches experts during drain!
 // ============================================================================
 struct MoeW13SharedDownParams {
@@ -255,11 +275,11 @@ struct MoeW13SharedDownParams {
   // Shared down fields
   const __nv_bfloat16* __restrict__ sh_mid;    // [M, 640]
   const uint8_t* __restrict__ sh_dn_w;         // [2560, 640] FP8
-  const uint8_t* __restrict__ sh_dn_s;         // [2560, 20] UE8M0
+  const void* __restrict__ sh_dn_s;            // [2560, 20] UE8M0 or [2560] FP32 (row-wise)
   __nv_bfloat16* __restrict__ sh_out;          // [M, 2560]
 };
 
-template <int kTriggerKT, bool kUsePDL>
+template <int kTriggerKT, bool kRowwise, bool kUsePDL>
 __global__ __launch_bounds__(160) void moe_w13tk_shared_down_160t_pdl_kernel(
     const MoeW13SharedDownParams __grid_constant__ params) {
   using namespace device;
@@ -268,19 +288,28 @@ __global__ __launch_bounds__(160) void moe_w13tk_shared_down_160t_pdl_kernel(
   const uint32_t tid = threadIdx.x;  // 0..159
 
   if (bid >= 400) {
-    // Shared Expert Down: 320 CTAs x 8 rows/CTA = 2560 output rows; 20 threads/row (1 MXFP8 blk/thr!)
+    // Shared Expert Down: 320 CTAs x 8 rows/CTA = 2560 output rows; 20 threads/row
     const uint32_t s_bid = bid - 400;
     const uint32_t row_in_cta = tid / 20u;     // 0..7
     const uint32_t blk_in_row = tid - row_in_cta * 20u;  // 0..19 (32 elements per thread!)
     const uint32_t out_row = s_bid * 8 + row_in_cta;
     const uint32_t k_off = blk_in_row * 32;
 
-    // Pre-PDL static weight + scale prefetch (32 FP8 bytes = 2 uint4s + 1 uint8 scale!)
+    // Pre-PDL static weight + scale prefetch
     const uint8_t* wr = params.sh_dn_w + static_cast<int64_t>(out_row) * 640 + k_off;
     const uint4 wv0 = sm120_ld_moe_u4<true>(wr);
     const uint4 wv1 = sm120_ld_moe_u4<true>(wr + 16);
-    const uint8_t sc_u8 = __ldg(params.sh_dn_s + static_cast<int64_t>(out_row) * 20 + blk_in_row);
-    const float sc = ue8m0_to_fp32(sc_u8);
+    float sc = 1.0f;
+    if constexpr (kRowwise) {
+      if (tid < 8u) {
+        sc = static_cast<const float*>(params.sh_dn_s)[s_bid * 8u + tid];
+      }
+    } else {
+      const uint8_t sc_u8 = __ldg(
+          static_cast<const uint8_t*>(params.sh_dn_s) + static_cast<int64_t>(out_row) * 20 +
+          blk_in_row);
+      sc = ue8m0_to_fp32(sc_u8);
+    }
     float2 wf0[8], wf1[8];
     unpack_fp8x16_to_f2(wv0, wf0);
     unpack_fp8x16_to_f2(wv1, wf1);
@@ -296,7 +325,10 @@ __global__ __launch_bounds__(160) void moe_w13tk_shared_down_160t_pdl_kernel(
     const uint4 x1 = *reinterpret_cast<const uint4*>(xm + 8);
     const uint4 x2 = *reinterpret_cast<const uint4*>(xm + 16);
     const uint4 x3 = *reinterpret_cast<const uint4*>(xm + 24);
-    const float partial = (dot16_bf16_f2(x0, x1, wf0) + dot16_bf16_f2(x2, x3, wf1)) * sc;
+    float partial = dot16_bf16_f2(x0, x1, wf0) + dot16_bf16_f2(x2, x3, wf1);
+    if constexpr (!kRowwise) {
+      partial *= sc;
+    }
 
     __shared__ float s_dn[8][20];
     s_dn[row_in_cta][blk_in_row] = partial;
@@ -306,6 +338,9 @@ __global__ __launch_bounds__(160) void moe_w13tk_shared_down_160t_pdl_kernel(
       float sum = 0.0f;
 #pragma unroll
       for (int c = 0; c < 20; ++c) sum += s_dn[tid][c];
+      if constexpr (kRowwise) {
+        sum *= sc;
+      }
       params.sh_out[static_cast<int64_t>(m) * 2560 + s_bid * 8 + tid] = __float2bfloat16(sum);
     }
 
@@ -808,7 +843,7 @@ __global__ __launch_bounds__(320) void moe_w2_from_logits_v9_pdl_kernel(
   }
 }
 
-template <bool kUsePDL>
+template <bool kUsePDL, bool kRowwise = false>
 struct MoeColaunchSm120Kernel {
   static void run_router_shared_up(
       const tvm::ffi::TensorView x,
@@ -820,23 +855,31 @@ struct MoeColaunchSm120Kernel {
     using namespace host;
     const auto dev = x.device();
     const int64_t M = x.size(0);
+    if constexpr (kRowwise) {
+      RuntimeCheck(
+          sh_gu_s.ndim() == 1 && sh_gu_s.size(0) == 1280 && is_type<fp32_t>(sh_gu_s.dtype()),
+          "rowwise sh_gu_s must be fp32 [1280]");
+    }
     const MoeRouterSharedUpParams p{
         .x = static_cast<const __nv_bfloat16*>(x.data_ptr()),
         .router_w = static_cast<const __nv_bfloat16*>(router_w.data_ptr()),
         .logits_buf = static_cast<float*>(logits_buf.data_ptr()),
         .sh_gu_w = static_cast<const uint8_t*>(sh_gu_w.data_ptr()),
-        .sh_gu_s = static_cast<const uint8_t*>(sh_gu_s.data_ptr()),
+        .sh_gu_s = sh_gu_s.data_ptr(),
         .sh_mid = static_cast<__nv_bfloat16*>(sh_mid.data_ptr()),
     };
     if (M == 1) {
       LaunchKernel(dim3(768), 160, dev).enable_pdl(kUsePDL)(
-          moe_router_shared_up_160t_pdl_kernel<1, kUsePDL>, p);
+          moe_router_shared_up_160t_pdl_kernel<1, kRowwise, kUsePDL>, p);
     } else if (M == 2) {
       LaunchKernel(dim3(768), 160, dev).enable_pdl(kUsePDL)(
-          moe_router_shared_up_160t_pdl_kernel<2, kUsePDL>, p);
+          moe_router_shared_up_160t_pdl_kernel<2, kRowwise, kUsePDL>, p);
+    } else if (M == 3) {
+      LaunchKernel(dim3(768), 160, dev).enable_pdl(kUsePDL)(
+          moe_router_shared_up_160t_pdl_kernel<3, kRowwise, kUsePDL>, p);
     } else if (M == 4) {
       LaunchKernel(dim3(768), 160, dev).enable_pdl(kUsePDL)(
-          moe_router_shared_up_160t_pdl_kernel<4, kUsePDL>, p);
+          moe_router_shared_up_160t_pdl_kernel<4, kRowwise, kUsePDL>, p);
     } else {
       RuntimeCheck(false, "unsupported M for moe_router_shared_up");
     }
@@ -860,6 +903,11 @@ struct MoeColaunchSm120Kernel {
     using namespace host;
     const auto dev = x.device();
     const uint32_t M = static_cast<uint32_t>(x.size(0));
+    if constexpr (kRowwise) {
+      RuntimeCheck(
+          sh_dn_s.ndim() == 1 && sh_dn_s.size(0) == 2560 && is_type<fp32_t>(sh_dn_s.dtype()),
+          "rowwise sh_dn_s must be fp32 [2560]");
+    }
     const MoeW13SharedDownParams p{
         .x = static_cast<const __nv_bfloat16*>(x.data_ptr()),
         .w13 = static_cast<const uint32_t*>(w13.data_ptr()),
@@ -872,21 +920,21 @@ struct MoeColaunchSm120Kernel {
         .renormalize = static_cast<uint32_t>(renormalize),
         .sh_mid = static_cast<const __nv_bfloat16*>(sh_mid.data_ptr()),
         .sh_dn_w = static_cast<const uint8_t*>(sh_dn_w.data_ptr()),
-        .sh_dn_s = static_cast<const uint8_t*>(sh_dn_s.data_ptr()),
+        .sh_dn_s = sh_dn_s.data_ptr(),
         .sh_out = static_cast<__nv_bfloat16*>(sh_out.data_ptr()),
     };
     if (trigger_kt == 5) {
       LaunchKernel(dim3(720, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w13tk_shared_down_160t_pdl_kernel<5, kUsePDL>, p);
+          moe_w13tk_shared_down_160t_pdl_kernel<5, kRowwise, kUsePDL>, p);
     } else if (trigger_kt == 6) {
       LaunchKernel(dim3(720, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w13tk_shared_down_160t_pdl_kernel<6, kUsePDL>, p);
+          moe_w13tk_shared_down_160t_pdl_kernel<6, kRowwise, kUsePDL>, p);
     } else if (trigger_kt == 7) {
       LaunchKernel(dim3(720, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w13tk_shared_down_160t_pdl_kernel<7, kUsePDL>, p);
+          moe_w13tk_shared_down_160t_pdl_kernel<7, kRowwise, kUsePDL>, p);
     } else {
       LaunchKernel(dim3(720, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w13tk_shared_down_160t_pdl_kernel<-1, kUsePDL>, p);
+          moe_w13tk_shared_down_160t_pdl_kernel<-1, kRowwise, kUsePDL>, p);
     }
   }
 

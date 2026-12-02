@@ -534,6 +534,12 @@ def _prealloc_w8a16_gemv_scratch(device: torch.device) -> None:
     Weight installation is the last hook that runs before the CUDA graphs are
     captured, and the scratch must not come from a graph's private memory pool.
     """
+    if envs.SGLANG_SM120_ROWWISE_FP8_GEMV.get():
+        from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+            prealloc_rowwise_fp8_gemv_scratch,
+        )
+
+        prealloc_rowwise_fp8_gemv_scratch(device)
     if not w8a16_gemv_enabled():
         return
     from sglang.srt.layers.quantization.w8a16_gemv import prealloc
@@ -588,6 +594,18 @@ def rowwise_fp8_lm_head_logits(
             "SM120 online FP8 lm_head input width does not match its weight"
         )
     rows, columns = hidden_2d.shape[0], weight.shape[0]
+    if envs.SGLANG_SM120_ROWWISE_FP8_GEMV.get():
+        from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+            rowwise_fp8_w8a16_gemv,
+            rowwise_fp8_w8a16_gemv_supported,
+        )
+
+        if rowwise_fp8_w8a16_gemv_supported(
+            hidden_2d, weight, scale, check_enabled=False
+        ):
+            return rowwise_fp8_w8a16_gemv(hidden_2d, weight, scale).reshape(
+                *original_shape, columns
+            )
     # Accepted low-row candidate: the donor's W8A16 GEMV on the resident
     # weight/scale as they are, with no requantization and no second copy --
     # engaged automatically for the eligible default selection (or a saved

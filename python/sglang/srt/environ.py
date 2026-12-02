@@ -1719,6 +1719,7 @@ class Envs:
     SGLANG_SM120_GDN_FUSED_GATED_NORM = EnvSwitch(False)
     SGLANG_SM120_GDN_IN_PROJ_FOLD = EnvSwitch(True)
     SGLANG_SM120_GDN_NORM_OUT_FUSE = EnvSwitch(True)
+    SGLANG_SM120_GDN_NORM_OUT_FUSE_MAX_M = EnvInt(4)
     SGLANG_SM120_GDN_PDL_NORM = EnvSwitch(True)
     SGLANG_SM120_GDN_QKVZBA_VIEWS = EnvSwitch(True)
     SGLANG_SM120_GDN_WY_STRIDED_INPUT = EnvSwitch(True)
@@ -1755,10 +1756,16 @@ class Envs:
     SGLANG_SM120_QSA_HI_PRI_STREAM = EnvSwitch(True)
     SGLANG_SM120_QSA_OVERLAP_KV_STORE = EnvSwitch(True)
     SGLANG_SM120_QSA_SIGMOID_OUT_FUSE = EnvSwitch(True)
+    SGLANG_SM120_QSA_SIGMOID_OUT_FUSE_MAX_M = EnvInt(4)
     SGLANG_SM120_QSA_SPARSE_GQA_DECODE = EnvSwitch(True)
     SGLANG_SM120_ROUTER_FUSED_TOPK = EnvSwitch(True)
     SGLANG_SM120_ROUTER_GEMV_TOPK = EnvSwitch(True)
     SGLANG_SM120_ROUTER_V2 = EnvSwitch(True)
+    # Opt-in (off by default until GPU A/B): row-wise FP8 CUDA GEMV, fusions,
+    # and fused shared-expert gate_up+SiLU for v3.1.7 online row-wise FP8 weights.
+    SGLANG_SM120_ROWWISE_FP8_FUSIONS = EnvSwitch(False)
+    SGLANG_SM120_ROWWISE_FP8_GEMV = EnvSwitch(False)
+    SGLANG_SM120_ROWWISE_FP8_GEMV_SILU = EnvSwitch(False)
     # Opt-in (off by default): FlashInfer radix top-k inside sparse verify
     # instead of torch.topk (requires SGLANG_SM120_SPEC_SPARSE_VERIFY).
     SGLANG_SM120_SPEC_SPARSE_TOPK = EnvSwitch(False)

@@ -28,6 +28,7 @@ from sm120_kernel_utils import (
     dequant_mxfp8,
     gemv_bound,
     make_mxfp8_weight,
+    make_rowwise_fp8_weight,
     requires_sm120,
 )
 
@@ -193,6 +194,209 @@ def test_gdn_gated_norm_pdl_d128(m, sigmoid, norm_dtype):
     bound = (BF16_ULP + 2.0**-16) * ref.abs()
     out = gdn_gated_norm_pdl_d128(x, z, norm_w, 1e-6, is_sigmoid=sigmoid)
     assert_within(f"gdn gated norm M={m}", out, ref, bound)
+
+
+# --------------------------------------------------------- Row-wise FP8 GEMV
+def _rowwise_weight(n: int, k: int, seed: int):
+    from sglang.kernels.ops.gemm.sm120_online_fp8 import _SCALE_ATTR
+
+    w_param, wd = make_rowwise_fp8_weight(n, k, torch.Generator().manual_seed(seed))
+    return w_param.data, getattr(w_param, _SCALE_ATTR), wd
+
+
+ROWWISE_SHAPES = [
+    # All Qwen3.8-Flash-Next dense projections + non-multiple-of-16-N edge case.
+    (16384, 2560),
+    (13312, 2560),
+    (6144, 2560),
+    (2560, 6144),
+    (2560, 4096),
+    (1280, 2560),
+    (2560, 640),
+    (640, 2560),
+    (10240, 320),
+    (320, 10240),
+    (300, 320),
+]
+ROWWISE_M = [1, 2, 3, 4, 5, 8, 12, 16]
+
+
+@pytest.mark.parametrize("n,k", ROWWISE_SHAPES)
+@pytest.mark.parametrize("m", ROWWISE_M)
+def test_rowwise_fp8_gemv(m, n, k):
+    """SGLANG_SM120_ROWWISE_FP8_GEMV: all Qwen3.8 dense shapes at M = 1..16 vs FP32 reference."""
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+        rowwise_fp8_w8a16_gemv,
+        rowwise_fp8_w8a16_gemv_supported,
+    )
+
+    x = _x(m, k, seed=1000 + m * 17 + n + k)
+    w, s, wd = _rowwise_weight(n, k, seed=2000 + n * 7 + k)
+    assert rowwise_fp8_w8a16_gemv_supported(x, w, s, None, check_enabled=False)
+    ref = x.float() @ wd.T
+    bound = gemv_bound(ref, x.float().abs() @ wd.abs().T, k)
+    out = rowwise_fp8_w8a16_gemv(x, w, s)
+    assert_within(f"rowwise fp8 gemv ({n},{k}) M={m}", out, ref, bound)
+
+
+@pytest.mark.parametrize(
+    "mode,n,k",
+    [
+        (1, 640, 2560),
+        (1, 300, 320),
+        (2, 2560, 640),
+        (4, 1280, 2560),
+        (5, 640, 2560),
+        (6, 2560, 6144),
+        (7, 2560, 4096),
+        (8, 1280, 2560),
+        (8, 300, 320),
+        (9, 1280, 2560),
+        (10, 2560, 640),
+        (10, 300, 640),
+        (11, 10240, 320),
+        (11, 300, 320),
+        (12, 320, 10240),
+    ],
+)
+@pytest.mark.parametrize("m", [1, 4, 5, 8, 16])
+def test_rowwise_fp8_gemv_modes(mode, n, k, m):
+    """Exercise every row-wise FP8 GEMV kernel mode explicitly, including split-K counter reset across replays."""
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import rowwise_fp8_w8a16_gemv
+
+    w, s, wd = _rowwise_weight(n, k, seed=3000 + mode * 13 + n)
+    reps = 2 if mode == 12 else 1
+    for rep in range(reps):
+        x = _x(m, k, seed=4000 + mode * 31 + m * 7 + rep)
+        ref = x.float() @ wd.T
+        bound = gemv_bound(ref, x.float().abs() @ wd.abs().T, k)
+        out = rowwise_fp8_w8a16_gemv(x, w, s, mode=mode)
+        assert_within(f"rowwise mode={mode} ({n},{k}) M={m} rep={rep}", out, ref, bound)
+
+
+@pytest.mark.parametrize("n,k", [(1280, 2560), (1280, 320), (512, 4096)])
+@pytest.mark.parametrize("m", ROWWISE_M)
+def test_rowwise_fp8_gemv_silu(m, n, k):
+    """SGLANG_SM120_ROWWISE_FP8_GEMV_SILU (B3): fused gate_up + SiLU(gate) * up for M = 1..16."""
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv_silu import (
+        rowwise_fp8_w8a16_gemv_silu,
+        rowwise_fp8_w8a16_gemv_silu_supported,
+    )
+
+    x = _x(m, k, seed=5000 + m * 19 + n)
+    w, s, wd = _rowwise_weight(n, k, seed=5100 + n + k)
+    assert rowwise_fp8_w8a16_gemv_silu_supported(x, w, s, None, check_enabled=False)
+    h = x.float() @ wd.T
+    habs = x.float().abs() @ wd.abs().T
+    gate, up = h[:, : n // 2], h[:, n // 2 :]
+    ref = F.silu(gate) * up
+    eps = 2 * k * FP32_U
+    bound = (
+        BF16_ULP * ref.abs()
+        + 1.1 * up.abs() * eps * habs[:, : n // 2]
+        + F.silu(gate).abs() * eps * habs[:, n // 2 :]
+    )
+    out = rowwise_fp8_w8a16_gemv_silu(x, w, s)
+    assert_within(f"rowwise gemv silu ({n},{k}) M={m}", out, ref, bound)
+
+
+@pytest.mark.parametrize("norm_dtype", [torch.bfloat16, torch.float32])
+@pytest.mark.parametrize("sigmoid", [False, True])
+@pytest.mark.parametrize("m", [1, 2, 4, 8])
+def test_rowwise_fp8_gemv_gated_norm_k6144(m, sigmoid, norm_dtype):
+    """SGLANG_SM120_ROWWISE_FP8_FUSIONS + GDN_NORM_OUT_FUSE: row-wise out_proj(gated_rmsnorm(x, z))."""
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+        rowwise_fp8_w8a16_gemv_gated_norm_k6144,
+    )
+
+    n, k = 2560, 6144
+    x = _x(m, k, seed=6000 + m)
+    z = _qkvz_with_z_view(m, 6100 + m)
+    norm_w = (1 + 0.1 * torch.randn(128, generator=torch.Generator().manual_seed(6200))).to(norm_dtype).to(DEVICE)
+    w, s, wd = _rowwise_weight(n, k, seed=6300)
+    a = bf16_round(_gated_rmsnorm(x, z, norm_w, 1e-6, sigmoid))
+    ref = a @ wd.T
+    absdot = a.abs() @ wd.abs().T
+    bound = gemv_bound(ref, absdot, k) + BF16_ULP * absdot
+    out = rowwise_fp8_w8a16_gemv_gated_norm_k6144(x, z, norm_w, 1e-6, w, s, is_sigmoid=sigmoid)
+    assert_within(f"rowwise gated norm k6144 M={m}", out, ref, bound)
+
+
+@pytest.mark.parametrize("gate_layout", ["2d", "heads"])
+@pytest.mark.parametrize("m", [1, 2, 4, 8])
+def test_rowwise_fp8_gemv_sigmoid_mul_k6144(m, gate_layout):
+    """SGLANG_SM120_ROWWISE_FP8_FUSIONS + QSA_SIGMOID_OUT_FUSE: row-wise o_proj(attn * sigmoid(gate))."""
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+        rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144,
+    )
+
+    n, k = 2560, 6144
+    attn = _x(m, k, seed=7000 + m)
+    gate_src = _x(m, 2 * k, seed=7100 + m)
+    gate = gate_src[:, k:] if gate_layout == "2d" else gate_src[:, k:].unflatten(1, (24, 256))
+    w, s, wd = _rowwise_weight(n, k, seed=7200)
+    a = bf16_round(attn.float() * torch.sigmoid(gate.reshape(m, k).float()))
+    ref = a @ wd.T
+    absdot = a.abs() @ wd.abs().T
+    bound = gemv_bound(ref, absdot, k) + BF16_ULP * absdot
+    out = rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144(attn, gate, w, s)
+    assert_within(f"rowwise sigmoid mul k6144 {gate_layout} M={m}", out, ref, bound)
+
+
+@pytest.mark.parametrize("m", [1, 2, 3, 4, 8])
+def test_rowwise_fp8_gemv_with_bf16_aux(m):
+    """SGLANG_SM120_ROWWISE_FP8_FUSIONS + GDN_IN_PROJ_FOLD: row-wise in_proj_qkvz + BF16 in_proj_ba (and split)."""
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+        rowwise_fp8_w8a16_gemv_with_bf16_aux,
+        rowwise_fp8_w8a16_gemv_with_bf16_aux_split,
+    )
+
+    k = 2560
+    x = _x(m, k, seed=8000 + m)
+    w8, s8, wd = _rowwise_weight(16384, k, seed=8100)
+    wb = (torch.randn((96, k), generator=torch.Generator().manual_seed(8200)) * 0.02).to(torch.bfloat16).to(DEVICE)
+    ref8 = x.float() @ wd.T
+    refb = x.float() @ wb.float().T
+    bound8 = gemv_bound(ref8, x.float().abs() @ wd.abs().T, k)
+    boundb = gemv_bound(refb, x.float().abs() @ wb.float().abs().T, k)
+    out8, outb = rowwise_fp8_w8a16_gemv_with_bf16_aux(x, w8, s8, wb)
+    assert_within(f"rowwise in_proj qkvz M={m}", out8, ref8, bound8)
+    assert_within(f"rowwise in_proj ba M={m}", outb, refb, boundb)
+    b = torch.empty((m, 48), dtype=torch.bfloat16, device=DEVICE)
+    a = torch.empty((m, 48), dtype=torch.bfloat16, device=DEVICE)
+    out8s = rowwise_fp8_w8a16_gemv_with_bf16_aux_split(x, w8, s8, wb, b, a)
+    assert_within(f"rowwise split qkvz M={m}", out8s, ref8, bound8)
+    assert_within(f"rowwise split b M={m}", b, refb[:, :48], boundb[:, :48])
+    assert_within(f"rowwise split a M={m}", a, refb[:, 48:], boundb[:, 48:])
+
+
+def test_extract_rowwise_fp8_linear_layouts():
+    """Verify both v3.1.7 row-wise FP8 layouts (Fp8LinearMethod [K,N] view and sm120_online_fp8 [N,K]) extract zero-copy."""
+    import types
+
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import extract_rowwise_fp8_linear
+
+    # Layout A: CheckedOnlineRowwiseFp8LinearMethod / Fp8LinearMethod (transposed [K, N] view + weight_scale [1, N]).
+    for n, k in [(1280, 2560), (2560, 2560)]:
+        w_nk, s_1d, _ = _rowwise_weight(n, k, seed=9000 + n)
+        mod = types.SimpleNamespace(weight=w_nk.t(), weight_scale=s_1d.view(1, n))
+        pair = extract_rowwise_fp8_linear(mod)
+        assert pair is not None
+        got_w, got_s = pair
+        assert got_w.shape == (n, k) and got_w.is_contiguous() and got_w.data_ptr() == w_nk.data_ptr()
+        assert got_s.shape == (n,) and got_s.data_ptr() == s_1d.data_ptr()
+
+    # Layout B: sm120_online_fp8 ([N, K] contiguous + _sm120_rowwise_scale [N]).
+    w_param, _ = make_rowwise_fp8_weight(2560, 640, torch.Generator().manual_seed(9100))
+    mod_b = types.SimpleNamespace(weight=w_param)
+    pair_b = extract_rowwise_fp8_linear(mod_b)
+    assert pair_b is not None
+    assert pair_b[0].shape == (2560, 640) and pair_b[0].is_contiguous() and pair_b[1].shape == (2560,)
+
+    # Negative: MXFP8 weight_scale_inv must NOT match row-wise extractor.
+    wm, sm = make_mxfp8_weight(1280, 2560, torch.Generator().manual_seed(9200))
+    mod_mx = types.SimpleNamespace(weight=wm, weight_scale_inv=sm)
+    assert extract_rowwise_fp8_linear(mod_mx) is None
 
 
 if __name__ == "__main__":

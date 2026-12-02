@@ -1641,6 +1641,12 @@ class Qwen4ExpLayerExtensionMixin:
                             f"produced invalid weight/scale state for "
                             f"{type(module).__name__}"
                         )
+                    if envs.SGLANG_SM120_ROWWISE_FP8_GEMV.get():
+                        from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                            prealloc_rowwise_fp8_gemv_scratch,
+                        )
+
+                        prealloc_rowwise_fp8_gemv_scratch(module.weight.device)
                     if w8a16_gemv_enabled():
                         # Materialize the GEMV's split-K scratch now, before
                         # any CUDA graph is captured (donor fp8.py:969-979).
@@ -1698,6 +1704,33 @@ class Qwen4ExpLayerExtensionMixin:
                     )
 
                 def apply(self, layer, x, bias=None):
+                    if (
+                        envs.SGLANG_SM120_ROWWISE_FP8_GEMV.get()
+                        and online_fp8_enabled()
+                        and not self.use_marlin
+                        and not self.block_quant
+                        and not self.use_mxfp8
+                        and isinstance(x, torch.Tensor)
+                        and x.dim() == 2
+                        and 1 <= x.shape[0] <= 16
+                        and x.dtype == torch.bfloat16
+                        and x.device == layer.weight.device
+                        and layer.weight.dtype == torch.float8_e4m3fn
+                    ):
+                        from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                            rowwise_fp8_w8a16_gemv,
+                            rowwise_fp8_w8a16_gemv_supported,
+                        )
+
+                        w_nk = layer.weight.t()
+                        s_1d = layer.weight_scale.reshape(-1)
+                        if rowwise_fp8_w8a16_gemv_supported(
+                            x, w_nk, s_1d, None, check_enabled=False
+                        ):
+                            y = rowwise_fp8_w8a16_gemv(x, w_nk, s_1d)
+                            if bias is not None:
+                                y = y + bias
+                            return y
                     if self._w8a16_gemv_ok(layer, x):
                         from sglang.srt.layers.quantization.w8a16_gemv import (
                             w8a16_gemv,
@@ -2149,7 +2182,9 @@ class Qwen4ExpAttentionDecoderLayer(
             if attn_output.is_cuda:
                 from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
                     mxfp8_w8a16_gemv_sigmoid_mul_k6144,
+                    qsa_sigmoid_out_proj_rowwise_supported,
                     qsa_sigmoid_out_proj_supported,
+                    rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144,
                 )
 
                 if qsa_sigmoid_out_proj_supported(attn_output, gate, self.o_proj):
@@ -2158,6 +2193,17 @@ class Qwen4ExpAttentionDecoderLayer(
                         gate,
                         self.o_proj.weight,
                         self.o_proj.weight_scale_inv,
+                    )
+                rw_pair = qsa_sigmoid_out_proj_rowwise_supported(
+                    attn_output, gate, self.o_proj
+                )
+                if rw_pair is not None:
+                    w_nk, s_1d = rw_pair
+                    return rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144(
+                        attn_output,
+                        gate,
+                        w_nk,
+                        s_1d,
                     )
                 # The strided 3D gate view feeds the kernel directly, so the
                 # gate reshape copy disappears along with the sigmoid + mul.

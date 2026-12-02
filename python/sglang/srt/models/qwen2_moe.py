@@ -269,6 +269,20 @@ class Qwen2MoeMLP(nn.Module):
                     x = mxfp8_w8a16_gemv_silu(x, self.gate_up_proj.weight, raw_scale)
                     x, _ = self.down_proj(x)
                     return x
+            else:
+                from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv_silu import (
+                    rowwise_fp8_w8a16_gemv_silu,
+                    rowwise_fp8_w8a16_gemv_silu_linear_supported,
+                )
+
+                rw_pair = rowwise_fp8_w8a16_gemv_silu_linear_supported(
+                    x, self.gate_up_proj
+                )
+                if rw_pair is not None:
+                    w_nk, s_1d = rw_pair
+                    x = rowwise_fp8_w8a16_gemv_silu(x, w_nk, s_1d)
+                    x, _ = self.down_proj(x)
+                    return x
         gate_up, _ = self.gate_up_proj(x)
         if self._enable_silu_fp4_quant_fusion and not isinstance(gate_up, tuple):
             x, _ = self.down_proj(self._silu_fp4_quant_fused(gate_up))
@@ -711,8 +725,8 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
     ) -> torch.Tensor:
         from sglang.kernels.ops.moe import moe_sum_shared_gate as _msg
 
-        # SM120 Zero-Fork Co-Launched MoE Super-Pipeline (M in {1, 2, 4}):
-        # Kernel 1: router (128 CTAs) + shared_up (640 CTAs) in 1 grid
+        # SM120 Zero-Fork Co-Launched MoE Super-Pipeline (M in 1..4, MXFP8 or row-wise FP8):
+        # Kernel 1: router (128 CTAs) + shared_up+SiLU (640 CTAs) in 1 grid
         # Kernel 2: W13tk (400 CTAs) + shared_down (320 CTAs) in 1 grid
         # Kernel 3: W2_from_logits (160 CTAs) direct PDL child prefetching experts during Kernel 2 tail!
         if (
@@ -723,32 +737,31 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
             and hidden_states.is_cuda
             and hidden_states.dtype == torch.bfloat16
             and hidden_states.is_contiguous()
-            and hidden_states.shape[0] <= envs.SGLANG_SM120_MOE_COLAUNCH_MAX_M.get() and hidden_states.shape[0] in (1, 2, 4)
+            and 1 <= hidden_states.shape[0] <= min(4, envs.SGLANG_SM120_MOE_COLAUNCH_MAX_M.get())
             and hidden_states.shape[1] == 2560
             and not self.enable_shared_expert_fusion
         ):
-            can_co = getattr(self, "_can_moe_colaunch_sm120", None)
-            if can_co is None:
-                from sglang.kernels.ops.moe.moe_colaunch_sm120 import moe_colaunch_sm120_enabled
+            from sglang.kernels.ops.moe.moe_colaunch_sm120 import (
+                moe_colaunch_forward,
+                moe_colaunch_rowwise_forward,
+                moe_colaunch_rowwise_sm120_enabled,
+                moe_colaunch_sm120_enabled,
+            )
+
+            co_mode = getattr(self, "_moe_colaunch_sm120_mode", None)
+            if co_mode is None:
                 sh_gu = getattr(self.shared_expert, "gate_up_proj", None)
                 sh_dn = getattr(self.shared_expert, "down_proj", None)
                 w13_w = getattr(self.experts, "w13_weight", None)
                 w2_w = getattr(self.experts, "w2_weight", None)
                 qm = getattr(self.experts, "quant_method", None)
-                can_co = (
-                    moe_colaunch_sm120_enabled()
-                    and sh_gu is not None
+                base_ok = (
+                    sh_gu is not None
                     and sh_dn is not None
                     and getattr(sh_gu, "bias", None) is None
                     and getattr(sh_dn, "bias", None) is None
                     and getattr(sh_gu, "weight", None) is not None
                     and getattr(sh_dn, "weight", None) is not None
-                    and getattr(sh_gu, "weight_scale_inv", None) is not None
-                    and getattr(sh_dn, "weight_scale_inv", None) is not None
-                    and sh_gu.weight.dtype == torch.float8_e4m3fn
-                    and sh_gu.weight.shape == (1280, 2560)
-                    and sh_dn.weight.dtype == torch.float8_e4m3fn
-                    and sh_dn.weight.shape == (2560, 640)
                     and self.gate.weight.shape == (512, 2560)
                     and self.gate.weight.dtype == torch.bfloat16
                     and getattr(self.gate, "bias", None) is None
@@ -769,10 +782,39 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
                     and getattr(self.experts, "w13_bias", None) is None
                     and getattr(self.experts, "w2_bias", None) is None
                 )
-                self._can_moe_colaunch_sm120 = bool(can_co)
-            if can_co:
-                from sglang.kernels.ops.moe.moe_colaunch_sm120 import moe_colaunch_forward
+                co_mode = ""
+                if base_ok:
+                    if (
+                        getattr(sh_gu, "weight_scale_inv", None) is not None
+                        and getattr(sh_dn, "weight_scale_inv", None) is not None
+                        and sh_gu.weight.dtype == torch.float8_e4m3fn
+                        and sh_gu.weight.shape == (1280, 2560)
+                        and sh_dn.weight.dtype == torch.float8_e4m3fn
+                        and sh_dn.weight.shape == (2560, 640)
+                    ):
+                        co_mode = "mxfp8"
+                    else:
+                        from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
+                            extract_rowwise_fp8_linear,
+                        )
 
+                        gu_pair = extract_rowwise_fp8_linear(sh_gu)
+                        dn_pair = extract_rowwise_fp8_linear(sh_dn)
+                        if (
+                            gu_pair is not None
+                            and dn_pair is not None
+                            and gu_pair[0].shape == (1280, 2560)
+                            and dn_pair[0].shape == (2560, 640)
+                        ):
+                            co_mode = "rowwise"
+                            self._moe_colaunch_sm120_rw_tensors = (
+                                gu_pair[0],
+                                gu_pair[1],
+                                dn_pair[0],
+                                dn_pair[1],
+                            )
+                self._moe_colaunch_sm120_mode = co_mode
+            if co_mode == "mxfp8" and moe_colaunch_sm120_enabled():
                 out = moe_colaunch_forward(
                     hidden_states,
                     self.gate.weight.data,
@@ -780,6 +822,25 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
                     self.shared_expert.gate_up_proj.weight_scale_inv,
                     self.shared_expert.down_proj.weight,
                     self.shared_expert.down_proj.weight_scale_inv,
+                    self.shared_expert_gate.weight.squeeze(),
+                    self.experts.w13_weight,
+                    self.experts.w13_weight_scale,
+                    self.experts.w13_weight_scale_2,
+                    self.experts.w2_weight,
+                    self.experts.w2_weight_scale,
+                    self.experts.w2_weight_scale_2,
+                    renormalize=bool(self.topk.topk_config.renormalize),
+                )
+                return out, None
+            if co_mode == "rowwise" and moe_colaunch_rowwise_sm120_enabled():
+                gu_w, gu_s, dn_w, dn_s = self._moe_colaunch_sm120_rw_tensors
+                out = moe_colaunch_rowwise_forward(
+                    hidden_states,
+                    self.gate.weight.data,
+                    gu_w,
+                    gu_s,
+                    dn_w,
+                    dn_s,
                     self.shared_expert_gate.weight.squeeze(),
                     self.experts.w13_weight,
                     self.experts.w13_weight_scale,

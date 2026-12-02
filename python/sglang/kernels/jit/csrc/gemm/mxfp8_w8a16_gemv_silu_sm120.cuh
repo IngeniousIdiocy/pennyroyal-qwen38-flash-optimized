@@ -438,4 +438,329 @@ struct Mxfp8W8A16GemvSiluKernel {
   }
 };
 
+// ============================================================================
+// B3: Row-Wise FP8 Fused gate_up + SiLU(gate) * up GEMV (SM120 Blackwell)
+// Weight: [2 * N_half, K] float8_e4m3fn contiguous (gate = [0..N_half-1], up = [N_half..2*N_half-1]).
+// Scale: [2 * N_half] float32 per-output-row.
+// Activation: [M, K] BF16 (M in 1..16), Output: [M, N_half] BF16.
+// ============================================================================
+
+struct RowwiseFp8W8A16GemvSiluParams {
+  const __nv_bfloat16* __restrict__ x;  // [M, K] BF16
+  const uint8_t* __restrict__ w;        // [2 * N_half, K] float8_e4m3fn
+  const float* __restrict__ s;          // [2 * N_half] FP32 per-row scale
+  __nv_bfloat16* __restrict__ out;      // [M, N_half] BF16
+  uint32_t M;
+  uint32_t N_half;
+  uint32_t K;
+};
+
+namespace mxfp8_gemv_silu {
+
+// Specialized zero-K-loop kernel for K == 2560 (Qwen3.8 shared_expert: 1280 x 2560 -> 640):
+// 640 CTAs x 160 threads (5 warps * 32 * 16B = 2560B = 1 K-step).
+// Immediate per-m warp reduction into smem keeps register pressure minimal through M=16.
+template <int kMaxM, bool kExactM, bool kUsePDL>
+__global__ __launch_bounds__(160) void rowwise_fp8_w8a16_gemv_silu_k2560_kernel(
+    const RowwiseFp8W8A16GemvSiluParams __grid_constant__ params) {
+  using namespace device;
+  const uint32_t n = blockIdx.x;
+  if (n >= params.N_half) return;
+
+  const uint32_t tid = threadIdx.x;  // 0..159
+  const uint32_t warp_id = tid >> 5;
+  const uint32_t lane = tid & 31;
+
+  constexpr uint32_t kK = 2560u;
+  const uint32_t t_byte_off = tid << 4;
+  const int64_t row_g = static_cast<int64_t>(n);
+  const int64_t row_u = static_cast<int64_t>(n + params.N_half);
+
+  // Prefetch static gate + up weights and per-row FP32 scales BEFORE PDLWaitPrimary.
+  const uint4 wg_vec = sm120_ld_stream_u4(params.w + row_g * kK + t_byte_off);
+  const uint4 wu_vec = sm120_ld_stream_u4(params.w + row_u * kK + t_byte_off);
+  const float scale_g = (tid < kMaxM) ? params.s[row_g] : 0.0f;
+  const float scale_u = (tid < kMaxM) ? params.s[row_u] : 0.0f;
+
+  float2 wg_f[8];
+  float2 wu_f[8];
+  unpack_fp8x16_to_f2(wg_vec, wg_f);
+  unpack_fp8x16_to_f2(wu_vec, wu_f);
+
+  PDLWaitPrimary<kUsePDL>();
+
+  __shared__ float smem_g[5][kMaxM];
+  __shared__ float smem_u[5][kMaxM];
+#pragma unroll
+  for (int m = 0; m < kMaxM; ++m) {
+    if (kExactM || static_cast<uint32_t>(m) < params.M) {
+      const __nv_bfloat16* x_ptr = params.x + static_cast<int64_t>(m) * kK + t_byte_off;
+      const uint4 x_lo = *reinterpret_cast<const uint4*>(x_ptr);
+      const uint4 x_hi = *reinterpret_cast<const uint4*>(x_ptr + 8);
+      float dg, du;
+      dot16_bf16_dual_f2(x_lo, x_hi, wg_f, wu_f, dg, du);
+      dg = warp::reduce_sum(dg);
+      du = warp::reduce_sum(du);
+      if (lane == 0) {
+        smem_g[warp_id][m] = dg;
+        smem_u[warp_id][m] = du;
+      }
+    }
+  }
+  __syncthreads();
+
+  if (tid < kMaxM) {
+    if (kExactM || tid < params.M) {
+      const float g =
+          (smem_g[0][tid] + smem_g[1][tid] + smem_g[2][tid] + smem_g[3][tid] + smem_g[4][tid]) *
+          scale_g;
+      const float u =
+          (smem_u[0][tid] + smem_u[1][tid] + smem_u[2][tid] + smem_u[3][tid] + smem_u[4][tid]) *
+          scale_u;
+      params.out[static_cast<int64_t>(tid) * params.N_half + n] =
+          __float2bfloat16(silu_f32(g) * u);
+    }
+  }
+
+  PDLTriggerSecondary<kUsePDL>();
+}
+
+// General row-wise FP8 gate_up + SiLU kernel for any K > 0, K % 16 == 0, M in 1..16.
+template <int kMaxM, bool kExactM, bool kUsePDL>
+__global__ __launch_bounds__(128) void rowwise_fp8_w8a16_gemv_silu_general_kernel(
+    const RowwiseFp8W8A16GemvSiluParams __grid_constant__ params) {
+  using namespace device;
+  const uint32_t n = blockIdx.x;
+  if (n >= params.N_half) return;
+
+  const uint32_t tid = threadIdx.x;  // 0..127
+  const uint32_t warp_id = tid >> 5;
+  const uint32_t lane = tid & 31;
+
+  const uint32_t K = params.K;
+  const int64_t row_g = static_cast<int64_t>(n);
+  const int64_t row_u = static_cast<int64_t>(n + params.N_half);
+  const uint8_t* __restrict__ wg_row = params.w + row_g * K;
+  const uint8_t* __restrict__ wu_row = params.w + row_u * K;
+
+  constexpr uint32_t kStep = 2048u;
+  const uint32_t k_main = (K / kStep) * kStep;
+  const uint32_t t_byte_off = tid << 4;
+
+  float2 wg_cur[8];
+  float2 wu_cur[8];
+  if (k_main > 0) {
+    const uint4 wg0 = sm120_ld_stream_u4(wg_row + t_byte_off);
+    const uint4 wu0 = sm120_ld_stream_u4(wu_row + t_byte_off);
+    unpack_fp8x16_to_f2(wg0, wg_cur);
+    unpack_fp8x16_to_f2(wu0, wu_cur);
+  }
+  const float scale_g = (tid < kMaxM) ? params.s[row_g] : 0.0f;
+  const float scale_u = (tid < kMaxM) ? params.s[row_u] : 0.0f;
+
+  PDLWaitPrimary<kUsePDL>();
+
+  float acc_g[kMaxM];
+  float acc_u[kMaxM];
+#pragma unroll
+  for (int m = 0; m < kMaxM; ++m) {
+    acc_g[m] = 0.0f;
+    acc_u[m] = 0.0f;
+  }
+
+  if (k_main > 0) {
+    uint4 wg_next{}, wu_next{};
+    for (uint32_t k = 0; k < k_main; k += kStep) {
+      const uint32_t k_next = k + kStep;
+      if (k_next < k_main) {
+        wg_next = sm120_ld_stream_u4(wg_row + k_next + t_byte_off);
+        wu_next = sm120_ld_stream_u4(wu_row + k_next + t_byte_off);
+      }
+#pragma unroll
+      for (int m = 0; m < kMaxM; ++m) {
+        if (kExactM || static_cast<uint32_t>(m) < params.M) {
+          const __nv_bfloat16* x_ptr = params.x + static_cast<int64_t>(m) * K + k + t_byte_off;
+          const uint4 x_lo = *reinterpret_cast<const uint4*>(x_ptr);
+          const uint4 x_hi = *reinterpret_cast<const uint4*>(x_ptr + 8);
+          float dg, du;
+          dot16_bf16_dual_f2(x_lo, x_hi, wg_cur, wu_cur, dg, du);
+          acc_g[m] += dg;
+          acc_u[m] += du;
+        }
+      }
+      if (k_next < k_main) {
+        unpack_fp8x16_to_f2(wg_next, wg_cur);
+        unpack_fp8x16_to_f2(wu_next, wu_cur);
+      }
+    }
+  }
+
+  const uint32_t k_rem512 = K & ~511u;
+  for (uint32_t k = k_main; k < k_rem512; k += 512u) {
+    const uint32_t wg4 = sm120_ld_stream_u32(wg_row + k + (tid << 2));
+    const uint32_t wu4 = sm120_ld_stream_u32(wu_row + k + (tid << 2));
+    float2 wg_f[2], wu_f[2];
+    unpack_fp8x4_to_f2(wg4, wg_f);
+    unpack_fp8x4_to_f2(wu4, wu_f);
+#pragma unroll
+    for (int m = 0; m < kMaxM; ++m) {
+      if (kExactM || static_cast<uint32_t>(m) < params.M) {
+        const __nv_bfloat16* x_ptr = params.x + static_cast<int64_t>(m) * K + k + (tid << 2);
+        const uint2 x_raw = *reinterpret_cast<const uint2*>(x_ptr);
+        float dg, du;
+        dot4_bf16_dual_f2(x_raw, wg_f, wu_f, dg, du);
+        acc_g[m] += dg;
+        acc_u[m] += du;
+      }
+    }
+  }
+
+  const uint32_t k_rem128 = K & ~127u;
+  if (warp_id == 0) {
+    for (uint32_t k = k_rem512; k < k_rem128; k += 128u) {
+      const uint32_t wg4 = sm120_ld_stream_u32(wg_row + k + (lane << 2));
+      const uint32_t wu4 = sm120_ld_stream_u32(wu_row + k + (lane << 2));
+      float2 wg_f[2], wu_f[2];
+      unpack_fp8x4_to_f2(wg4, wg_f);
+      unpack_fp8x4_to_f2(wu4, wu_f);
+#pragma unroll
+      for (int m = 0; m < kMaxM; ++m) {
+        if (kExactM || static_cast<uint32_t>(m) < params.M) {
+          const __nv_bfloat16* x_ptr = params.x + static_cast<int64_t>(m) * K + k + (lane << 2);
+          const uint2 x_raw = *reinterpret_cast<const uint2*>(x_ptr);
+          float dg, du;
+          dot4_bf16_dual_f2(x_raw, wg_f, wu_f, dg, du);
+          acc_g[m] += dg;
+          acc_u[m] += du;
+        }
+      }
+    }
+    if (k_rem128 < K) {
+      const uint32_t off = k_rem128 + (lane << 4);
+      if (off < K) {
+        const uint4 wgv = sm120_ld_stream_u4(wg_row + off);
+        const uint4 wuv = sm120_ld_stream_u4(wu_row + off);
+        float2 wg_f[8], wu_f[8];
+        unpack_fp8x16_to_f2(wgv, wg_f);
+        unpack_fp8x16_to_f2(wuv, wu_f);
+#pragma unroll
+        for (int m = 0; m < kMaxM; ++m) {
+          if (kExactM || static_cast<uint32_t>(m) < params.M) {
+            const __nv_bfloat16* x_ptr = params.x + static_cast<int64_t>(m) * K + off;
+            const uint4 x_lo = *reinterpret_cast<const uint4*>(x_ptr);
+            const uint4 x_hi = *reinterpret_cast<const uint4*>(x_ptr + 8);
+            float dg, du;
+            dot16_bf16_dual_f2(x_lo, x_hi, wg_f, wu_f, dg, du);
+            acc_g[m] += dg;
+            acc_u[m] += du;
+          }
+        }
+      }
+    }
+  }
+
+  __shared__ float smem_g[4][kMaxM];
+  __shared__ float smem_u[4][kMaxM];
+#pragma unroll
+  for (int m = 0; m < kMaxM; ++m) {
+    if (kExactM || static_cast<uint32_t>(m) < params.M) {
+      const float vg = warp::reduce_sum(acc_g[m]);
+      const float vu = warp::reduce_sum(acc_u[m]);
+      if (lane == 0) {
+        smem_g[warp_id][m] = vg;
+        smem_u[warp_id][m] = vu;
+      }
+    }
+  }
+  __syncthreads();
+
+  if (tid < kMaxM) {
+    if (kExactM || tid < params.M) {
+      const float g =
+          (smem_g[0][tid] + smem_g[1][tid] + smem_g[2][tid] + smem_g[3][tid]) * scale_g;
+      const float u =
+          (smem_u[0][tid] + smem_u[1][tid] + smem_u[2][tid] + smem_u[3][tid]) * scale_u;
+      params.out[static_cast<int64_t>(tid) * params.N_half + n] =
+          __float2bfloat16(silu_f32(g) * u);
+    }
+  }
+
+  PDLTriggerSecondary<kUsePDL>();
+}
+
+}  // namespace mxfp8_gemv_silu
+
+template <bool kUsePDL>
+struct RowwiseFp8W8A16GemvSiluKernel {
+  template <int kMaxM, bool kExactM>
+  static void dispatch_m(const RowwiseFp8W8A16GemvSiluParams& params, DLDevice dev) {
+    using namespace host;
+    if (params.K == 2560u) {
+      LaunchKernel(dim3(params.N_half), 160, dev).enable_pdl(kUsePDL)(
+          mxfp8_gemv_silu::rowwise_fp8_w8a16_gemv_silu_k2560_kernel<kMaxM, kExactM, kUsePDL>,
+          params);
+    } else {
+      LaunchKernel(dim3(params.N_half), 128, dev).enable_pdl(kUsePDL)(
+          mxfp8_gemv_silu::rowwise_fp8_w8a16_gemv_silu_general_kernel<kMaxM, kExactM, kUsePDL>,
+          params);
+    }
+  }
+
+  static void run_rowwise(
+      const tvm::ffi::TensorView x,
+      const tvm::ffi::TensorView w,
+      const tvm::ffi::TensorView s,
+      const tvm::ffi::TensorView out) {
+    using namespace host;
+    auto M_ = SymbolicSize{"M"};
+    auto N_full_ = SymbolicSize{"N_full"};
+    auto N_half_ = SymbolicSize{"N_half"};
+    auto K_ = SymbolicSize{"K"};
+    auto device = SymbolicDevice{};
+    device.set_options<kDLCUDA>();
+
+    TensorMatcher({M_, K_}).with_dtype<bf16_t>().with_device(device).verify(x);
+    TensorMatcher({N_full_, K_}).with_dtype<fp8_e4m3_t>().with_device(device).verify(w);
+    TensorMatcher({N_full_}).with_dtype<fp32_t>().with_device(device).verify(s);
+    TensorMatcher({M_, N_half_}).with_dtype<bf16_t>().with_device(device).verify(out);
+
+    const uint32_t M = static_cast<uint32_t>(M_.unwrap());
+    const uint32_t N_full = static_cast<uint32_t>(N_full_.unwrap());
+    const uint32_t N_half = static_cast<uint32_t>(N_half_.unwrap());
+    const uint32_t K = static_cast<uint32_t>(K_.unwrap());
+
+    RuntimeCheck(
+        N_full == 2 * N_half && N_half > 0, "w rows must equal 2 * out cols and be positive");
+    RuntimeCheck(K > 0 && (K % 16u == 0), "K must be a positive multiple of 16");
+    RuntimeCheck(M >= 1 && M <= 16, "M must be in 1..16");
+
+    const RowwiseFp8W8A16GemvSiluParams params{
+        .x = static_cast<const __nv_bfloat16*>(x.data_ptr()),
+        .w = static_cast<const uint8_t*>(w.data_ptr()),
+        .s = static_cast<const float*>(s.data_ptr()),
+        .out = static_cast<__nv_bfloat16*>(out.data_ptr()),
+        .M = M,
+        .N_half = N_half,
+        .K = K,
+    };
+
+    const auto dev = device.unwrap();
+    switch (M) {
+      case 1: dispatch_m<1, true>(params, dev); break;
+      case 2: dispatch_m<2, true>(params, dev); break;
+      case 3: dispatch_m<3, true>(params, dev); break;
+      case 4: dispatch_m<4, true>(params, dev); break;
+      case 8: dispatch_m<8, true>(params, dev); break;
+      case 16: dispatch_m<16, true>(params, dev); break;
+      default:
+        if (M < 8u) {
+          dispatch_m<8, false>(params, dev);
+        } else {
+          dispatch_m<16, false>(params, dev);
+        }
+        break;
+    }
+  }
+};
+
 }  // namespace sglang

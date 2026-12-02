@@ -23,6 +23,7 @@ from sm120_kernel_utils import (
     dequant_nvfp4,
     make_mxfp8_weight,
     make_nvfp4_experts,
+    make_rowwise_fp8_weight,
     marlin_nvfp4_moe_layer,
     random_topk,
     requires_sm120,
@@ -322,7 +323,7 @@ def test_moe_sum_shared_gate(m):
 
 
 # ---------------------------------------------------------------- co-launch
-@pytest.mark.parametrize("m", [1, 2, 4])
+@pytest.mark.parametrize("m", [1, 2, 3, 4])
 def test_moe_colaunch(nvfp4_moe, m):
     """SGLANG_SM120_MOE_COLAUNCH: whole MoE block (router, routed NVFP4 experts, MXFP8 shared expert, gate)."""
     from sglang.kernels.ops.moe.moe_colaunch_sm120 import moe_colaunch_forward
@@ -358,6 +359,44 @@ def test_moe_colaunch(nvfp4_moe, m):
         layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2, renormalize=True,
     )
     assert_within(f"colaunch M={m}", out, ref, bound)
+
+
+@pytest.mark.parametrize("m", [1, 2, 3, 4])
+def test_moe_colaunch_rowwise(nvfp4_moe, m):
+    """SGLANG_SM120_MOE_COLAUNCH + ROWWISE_FP8_FUSIONS: whole MoE block with row-wise FP8 shared expert (M = 1..4)."""
+    from sglang.kernels.ops.gemm.sm120_online_fp8 import _SCALE_ATTR
+    from sglang.kernels.ops.moe.moe_colaunch_sm120 import moe_colaunch_rowwise_forward
+
+    ckpt, layer = nvfp4_moe
+    gen = torch.Generator().manual_seed(1200 + m)
+    x = torch.randn((m, HIDDEN), generator=gen).to(torch.bfloat16).to(DEVICE)
+    router_w = (torch.randn((EXPERTS, HIDDEN), generator=gen) * 0.02).to(torch.bfloat16).to(DEVICE)
+    gu_param, gu_dq = make_rowwise_fp8_weight(2 * INTER, HIDDEN, gen)
+    dn_param, dn_dq = make_rowwise_fp8_weight(HIDDEN, INTER, gen)
+    gu_w, gu_s = gu_param.data, getattr(gu_param, _SCALE_ATTR)
+    dn_w, dn_s = dn_param.data, getattr(dn_param, _SCALE_ATTR)
+    gate_w = (torch.randn(HIDDEN, generator=gen) * 0.02).to(torch.bfloat16).to(DEVICE)
+
+    logits = bf16_round(x.float() @ router_w.float().T)
+    ids = stable_topk(logits, TOPK).to(torch.int32)
+    wts = _topk_weights_reference(logits, ids, True)
+    w13, w2 = _expert_weights(ckpt, ids)
+    _, _, routed_ref, routed_bound = _moe_reference(x, w13, w2, wts, up_first=False)
+
+    gu = gu_dq @ x.float().T
+    mid = bf16_round((F.silu(gu[:INTER]) * gu[INTER:]).T)
+    sh = bf16_round(mid @ dn_dq.T)
+    g = torch.sigmoid(x.float() @ gate_w.float())
+    ref = routed_ref + g[:, None] * sh
+    sh_abs = mid.abs() @ dn_dq.abs().T
+    bound = routed_bound + BF16_ULP * ref.abs() + g[:, None] * (BF16_ULP * sh_abs + BF16_ULP * sh.abs())
+
+    out = moe_colaunch_rowwise_forward(
+        x, router_w, gu_w, gu_s, dn_w, dn_s, gate_w,
+        layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2,
+        layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2, renormalize=True,
+    )
+    assert_within(f"colaunch rowwise M={m}", out, ref, bound)
 
 
 # ---------------------------------------------------------- align small M
