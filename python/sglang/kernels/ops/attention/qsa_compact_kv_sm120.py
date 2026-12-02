@@ -104,5 +104,7 @@ def qsa_valid_counts_compact_kv_sm120(
         out_v.view(torch.uint8),
         int(batch),
         int(topk),
-        int(k_buf.element_size()),
+        # The kernel's row size is size(2) * elem_bytes, and the uint8 views
+        # above already count bytes in size(2).
+        1,
     )
