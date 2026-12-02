@@ -140,7 +140,7 @@ in the two afternoon sets, cause unidentified.
 ## Follow-up: 69.97 GB versus 70.73 GB of target weights
 
 "Load weight begin" reported 92.77 GB free in every launch, so the difference
-lies in what the weight load itself allocates. Seven launches:
+lies in what the weight load itself allocates. Six launches:
 
 | Launch | Build | RAM table | Locked-memory limit | Target / MTP weights | KV tokens |
 |---|---|---|---|---|---|
