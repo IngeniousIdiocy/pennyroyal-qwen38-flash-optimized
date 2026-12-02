@@ -1,0 +1,1 @@
+{"id":"msg_630218df7aff464389bda08620645e4b","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"The user asks for the capital of France in one short sentence.\n"},{"type":"text","text":"\n\nThe capital of France is Paris."}],"model":"Qwen3.8-Flash-Next-PennyRoyal","stop_reason":"end_turn","usage":{"input_tokens":23,"output_tokens":24}}

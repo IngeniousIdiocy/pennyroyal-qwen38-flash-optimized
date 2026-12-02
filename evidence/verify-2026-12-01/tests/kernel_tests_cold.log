@@ -1,0 +1,1056 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.13, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
+rootdir: <repo>/test
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collecting ... collected 416 items
+
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-1] PASSED [  0%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-2] PASSED [  0%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-3] PASSED [  0%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-4] PASSED [  0%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-8] PASSED [  1%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-16] PASSED [  1%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[None-4096] PASSED [  1%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-1] PASSED [  1%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-2] PASSED [  2%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-3] PASSED [  2%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-4] PASSED [  2%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-8] PASSED [  2%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-16] PASSED [  3%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[2.0-4096] PASSED [  3%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-1] PASSED [  3%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-2] PASSED [  3%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-3] PASSED [  4%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-4] PASSED [  4%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-8] PASSED [  4%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-16] PASSED [  4%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_matches_stock_bitwise[cuda-tensor-0.5-4096] PASSED [  5%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fused_fp8_kv_store_skips_slot0_and_saturates PASSED [  5%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[1-1-kv_dtype0] PASSED [  5%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[1-1-kv_dtype1] PASSED [  5%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[4-1-kv_dtype0] PASSED [  6%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[4-1-kv_dtype1] PASSED [  6%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[4-4-kv_dtype0] PASSED [  6%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[4-4-kv_dtype1] PASSED [  6%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[16-4-kv_dtype0] PASSED [  6%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_compact_kv_matches_stock_triton[16-4-kv_dtype1] PASSED [  7%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-1-1] PASSED [  7%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-2-1] PASSED [  7%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-3-1] PASSED [  7%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-4-1] PASSED [  8%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-8-1] PASSED [  8%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-4-4] PASSED [  8%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[False-8-4] PASSED [  8%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-1-1] PASSED [  9%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-2-1] PASSED [  9%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-3-1] PASSED [  9%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-4-1] PASSED [  9%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-8-1] PASSED [ 10%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-4-4] PASSED [ 10%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_qsa_sparse_gqa_decode[True-8-4] PASSED [ 10%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[1-25000-512] PASSED [ 10%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[1-25000-2048] PASSED [ 11%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[1-65536-512] PASSED [ 11%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[1-65536-2048] PASSED [ 11%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[2-25000-512] PASSED [ 11%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[2-25000-2048] PASSED [ 12%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[2-65536-512] PASSED [ 12%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[2-65536-2048] PASSED [ 12%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[4-25000-512] PASSED [ 12%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[4-25000-2048] PASSED [ 12%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[4-65536-512] PASSED [ 13%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[4-65536-2048] PASSED [ 13%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[8-25000-512] PASSED [ 13%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[8-25000-2048] PASSED [ 13%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[8-65536-512] PASSED [ 14%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[8-65536-2048] PASSED [ 14%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[16-25000-512] PASSED [ 14%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[16-25000-2048] PASSED [ 14%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[16-65536-512] PASSED [ 15%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_fast_topk_splitk_vs_single_pass[16-65536-2048] PASSED [ 15%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_gdn_qkvzba_views_equal_triton_split[1] PASSED [ 15%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_gdn_qkvzba_views_equal_triton_split[2] PASSED [ 15%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_gdn_qkvzba_views_equal_triton_split[3] PASSED [ 16%]
+test/registered/jit/sm120/test_sm120_attention_kernels.py::test_gdn_qkvzba_views_equal_triton_split[4] PASSED [ 16%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[False-False-dt_dtype0] FAILED [ 16%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[False-False-dt_dtype1] FAILED [ 16%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-False-dt_dtype0] FAILED [ 17%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-False-dt_dtype1] FAILED [ 17%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-True-dt_dtype0] FAILED [ 17%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-True-dt_dtype1] FAILED [ 17%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[1] PASSED [ 18%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[2] PASSED [ 18%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[3] PASSED [ 18%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[4] PASSED [ 18%]
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[8] FAILED [ 18%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-96-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 19%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-96-2560--1-BF16_GEMV_V2 off] PASSED [ 19%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-512-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 19%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-512-2560--1-BF16_GEMV_V2 off] PASSED [ 19%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-1-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 20%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-1-2560--1-BF16_GEMV_V2 off] PASSED [ 20%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-2560-5120-0-BF16_GEMV_V2 on (default)] PASSED [ 20%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[1-2560-5120--1-BF16_GEMV_V2 off] PASSED [ 20%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-96-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 21%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-96-2560--1-BF16_GEMV_V2 off] PASSED [ 21%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-512-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 21%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-512-2560--1-BF16_GEMV_V2 off] PASSED [ 21%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-1-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 22%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-1-2560--1-BF16_GEMV_V2 off] PASSED [ 22%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-2560-5120-0-BF16_GEMV_V2 on (default)] PASSED [ 22%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[2-2560-5120--1-BF16_GEMV_V2 off] PASSED [ 22%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-96-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 23%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-96-2560--1-BF16_GEMV_V2 off] PASSED [ 23%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-512-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 23%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-512-2560--1-BF16_GEMV_V2 off] PASSED [ 23%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-1-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 24%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-1-2560--1-BF16_GEMV_V2 off] PASSED [ 24%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-2560-5120-0-BF16_GEMV_V2 on (default)] PASSED [ 24%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[3-2560-5120--1-BF16_GEMV_V2 off] PASSED [ 24%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-96-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 25%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-96-2560--1-BF16_GEMV_V2 off] PASSED [ 25%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-512-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 25%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-512-2560--1-BF16_GEMV_V2 off] PASSED [ 25%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-1-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 25%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-1-2560--1-BF16_GEMV_V2 off] PASSED [ 26%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-2560-5120-0-BF16_GEMV_V2 on (default)] PASSED [ 26%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[4-2560-5120--1-BF16_GEMV_V2 off] PASSED [ 26%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-96-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 26%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-96-2560--1-BF16_GEMV_V2 off] PASSED [ 27%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-512-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 27%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-512-2560--1-BF16_GEMV_V2 off] PASSED [ 27%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-1-2560-0-BF16_GEMV_V2 on (default)] PASSED [ 27%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-1-2560--1-BF16_GEMV_V2 off] PASSED [ 28%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-2560-5120-0-BF16_GEMV_V2 on (default)] PASSED [ 28%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_bf16_gemv[8-2560-5120--1-BF16_GEMV_V2 off] PASSED [ 28%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[1-2560-6144] PASSED [ 28%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[1-16384-2560] PASSED [ 29%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[1-2560-640] PASSED [ 29%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[2-2560-6144] PASSED [ 29%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[2-16384-2560] PASSED [ 29%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[2-2560-640] PASSED [ 30%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[3-2560-6144] PASSED [ 30%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[3-16384-2560] PASSED [ 30%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[3-2560-640] PASSED [ 30%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[4-2560-6144] PASSED [ 31%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[4-16384-2560] PASSED [ 31%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[4-2560-640] PASSED [ 31%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[8-2560-6144] PASSED [ 31%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[8-16384-2560] PASSED [ 31%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[8-2560-640] PASSED [ 32%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_silu[1] PASSED [ 32%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_silu[2] PASSED [ 32%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_silu[3] PASSED [ 32%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_silu[4] PASSED [ 33%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_silu[8] PASSED [ 33%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_gated_norm_k6144[False] PASSED [ 33%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_gated_norm_k6144[True] PASSED [ 33%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_sigmoid_mul_k6144[2d] PASSED [ 34%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_sigmoid_mul_k6144[heads] PASSED [ 34%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_with_bf16_aux[1] PASSED [ 34%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_with_bf16_aux[2] PASSED [ 34%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_with_bf16_aux[3] PASSED [ 35%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv_with_bf16_aux[4] PASSED [ 35%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[1-False-norm_dtype0] PASSED [ 35%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[1-False-norm_dtype1] PASSED [ 35%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[1-True-norm_dtype0] PASSED [ 36%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[1-True-norm_dtype1] PASSED [ 36%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[2-False-norm_dtype0] PASSED [ 36%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[2-False-norm_dtype1] PASSED [ 36%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[2-True-norm_dtype0] PASSED [ 37%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[2-True-norm_dtype1] PASSED [ 37%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[3-False-norm_dtype0] PASSED [ 37%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[3-False-norm_dtype1] PASSED [ 37%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[3-True-norm_dtype0] PASSED [ 37%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[3-True-norm_dtype1] PASSED [ 38%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[4-False-norm_dtype0] PASSED [ 38%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[4-False-norm_dtype1] PASSED [ 38%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[4-True-norm_dtype0] PASSED [ 38%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[4-True-norm_dtype1] PASSED [ 39%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[8-False-norm_dtype0] PASSED [ 39%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[8-False-norm_dtype1] PASSED [ 39%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[8-True-norm_dtype0] PASSED [ 39%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[8-True-norm_dtype1] PASSED [ 40%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[16-False-norm_dtype0] PASSED [ 40%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[16-False-norm_dtype1] PASSED [ 40%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[16-True-norm_dtype0] PASSED [ 40%]
+test/registered/jit/sm120/test_sm120_gemv_kernels.py::test_gdn_gated_norm_pdl_d128[16-True-norm_dtype1] PASSED [ 41%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_and_inject[1] PASSED [ 41%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_and_inject[2] PASSED [ 41%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_and_inject[3] PASSED [ 41%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_and_inject[4] PASSED [ 42%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_and_inject[8] PASSED [ 42%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[1] PASSED [ 42%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[2] PASSED [ 42%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[3] PASSED [ 43%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[4] PASSED [ 43%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[8] PASSED [ 43%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[16] PASSED [ 43%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_combine_apply_norm[32] PASSED [ 43%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_cn[False] PASSED [ 44%]
+test/registered/jit/sm120/test_sm120_hc_kernels.py::test_hc_mix_cn[True] PASSED [ 44%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_inplace_marlin_nvfp4_repack_is_byte_identical PASSED [ 44%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_and_stock_marlin_vs_reference[1] PASSED [ 44%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_and_stock_marlin_vs_reference[2] PASSED [ 45%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_and_stock_marlin_vs_reference[3] PASSED [ 45%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_and_stock_marlin_vs_reference[4] PASSED [ 45%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_and_stock_marlin_vs_reference[8] PASSED [ 45%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[1-True] PASSED [ 46%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[1-False] PASSED [ 46%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[2-True] PASSED [ 46%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[2-False] PASSED [ 46%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[3-True] PASSED [ 47%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[3-False] PASSED [ 47%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[4-True] PASSED [ 47%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[4-False] PASSED [ 47%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[8-True] PASSED [ 48%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w13_with_fused_topk[8-False] PASSED [ 48%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w2_shared_gate[1] PASSED [ 48%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w2_shared_gate[2] PASSED [ 48%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w2_shared_gate[3] PASSED [ 49%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w2_shared_gate[4] PASSED [ 49%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_marlin_gemv_w2_shared_gate[8] PASSED [ 49%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[1] FAILED [ 49%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[2] FAILED [ 50%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[3] FAILED [ 50%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[4] FAILED [ 50%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[8] FAILED [ 50%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[1-4-FUSED_TOPK on (default)-True] PASSED [ 50%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[1-4-FUSED_TOPK on (default)-False] PASSED [ 51%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[1-0-FUSED_TOPK off, V2 on-True] PASSED [ 51%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[1-0-FUSED_TOPK off, V2 on-False] PASSED [ 51%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[1-1-FUSED_TOPK off, V2 off-True] PASSED [ 51%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[1-1-FUSED_TOPK off, V2 off-False] PASSED [ 52%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[2-4-FUSED_TOPK on (default)-True] PASSED [ 52%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[2-4-FUSED_TOPK on (default)-False] PASSED [ 52%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[2-0-FUSED_TOPK off, V2 on-True] PASSED [ 52%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[2-0-FUSED_TOPK off, V2 on-False] PASSED [ 53%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[2-1-FUSED_TOPK off, V2 off-True] PASSED [ 53%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[2-1-FUSED_TOPK off, V2 off-False] PASSED [ 53%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[3-4-FUSED_TOPK on (default)-True] PASSED [ 53%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[3-4-FUSED_TOPK on (default)-False] PASSED [ 54%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[3-0-FUSED_TOPK off, V2 on-True] PASSED [ 54%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[3-0-FUSED_TOPK off, V2 on-False] PASSED [ 54%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[3-1-FUSED_TOPK off, V2 off-True] PASSED [ 54%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[3-1-FUSED_TOPK off, V2 off-False] PASSED [ 55%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[4-4-FUSED_TOPK on (default)-True] PASSED [ 55%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[4-4-FUSED_TOPK on (default)-False] PASSED [ 55%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[4-0-FUSED_TOPK off, V2 on-True] PASSED [ 55%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[4-0-FUSED_TOPK off, V2 on-False] PASSED [ 56%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[4-1-FUSED_TOPK off, V2 off-True] PASSED [ 56%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[4-1-FUSED_TOPK off, V2 off-False] PASSED [ 56%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[8-4-FUSED_TOPK on (default)-True] PASSED [ 56%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[8-4-FUSED_TOPK on (default)-False] PASSED [ 56%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[8-0-FUSED_TOPK off, V2 on-True] PASSED [ 57%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[8-0-FUSED_TOPK off, V2 on-False] PASSED [ 57%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[8-1-FUSED_TOPK off, V2 off-True] PASSED [ 57%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_topk10[8-1-FUSED_TOPK off, V2 off-False] PASSED [ 57%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_bf16_moe_gemv[1] PASSED [ 58%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_bf16_moe_gemv[2] PASSED [ 58%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_bf16_moe_gemv[3] PASSED [ 58%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_bf16_moe_gemv[4] PASSED [ 58%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_bf16_moe_gemv[8] PASSED [ 59%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_sum_shared_gate[1] PASSED [ 59%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_sum_shared_gate[2] PASSED [ 59%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_sum_shared_gate[3] PASSED [ 59%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_sum_shared_gate[4] PASSED [ 60%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_sum_shared_gate[8] PASSED [ 60%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_colaunch[1] PASSED [ 60%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_colaunch[2] PASSED [ 60%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_colaunch[4] PASSED [ 61%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_align_small_m[2-8] PASSED [ 61%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_align_small_m[2-16] PASSED [ 61%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_align_small_m[3-8] PASSED [ 61%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_align_small_m[3-16] PASSED [ 62%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_align_small_m[4-8] PASSED [ 62%]
+test/registered/jit/sm120/test_sm120_moe_kernels.py::test_moe_align_small_m[4-16] PASSED [ 62%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_BF16_GEMV] PASSED [ 62%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_BF16_GEMV_V2] PASSED [ 62%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_BF16_MOE_GEMV] PASSED [ 63%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_FAST_TOPK_SPLITK] PASSED [ 63%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_FUSED_CONV_GDN] PASSED [ 63%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_FUSED_CONV_GDN_NORM] PASSED [ 63%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_FUSED_FP8_KV_STORE] PASSED [ 64%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_FUSE_ROUTER_W13] PASSED [ 64%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_DIRECT_BA_STASH] PASSED [ 64%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_FUSED_GATED_NORM] PASSED [ 64%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_IN_PROJ_FOLD] PASSED [ 65%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_NORM_OUT_FUSE] PASSED [ 65%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_PDL_NORM] PASSED [ 65%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_QKVZBA_VIEWS] PASSED [ 65%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_GDN_WY_STRIDED_INPUT] PASSED [ 66%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_HC_CN_MIX_FUSE] PASSED [ 66%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_HC_COMBINE_NORM] PASSED [ 66%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_HC_MIX_CUDA] PASSED [ 66%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MOE_COLAUNCH] PASSED [ 67%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MOE_MARLIN_GEMV] PASSED [ 67%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM] PASSED [ 67%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MOE_SINGLE_PDL_STREAM] PASSED [ 67%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MOE_SUM_SHARED_GATE] PASSED [ 68%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING] PASSED [ 68%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MXFP8_GEMV] PASSED [ 68%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_MXFP8_GEMV_SILU] PASSED [ 68%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_PLE_POST_FUSE] PASSED [ 68%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_QSA_COMPACT_KV] PASSED [ 69%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_QSA_GRAPH_METADATA] PASSED [ 69%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_QSA_HI_PRI_STREAM] PASSED [ 69%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_QSA_OVERLAP_KV_STORE] PASSED [ 69%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_QSA_SIGMOID_OUT_FUSE] PASSED [ 70%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_QSA_SPARSE_GQA_DECODE] PASSED [ 70%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_ROUTER_FUSED_TOPK] PASSED [ 70%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_ROUTER_GEMV_TOPK] PASSED [ 70%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SM120_ROUTER_V2] PASSED [ 71%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL] PASSED [ 71%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP] PASSED [ 71%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES] PASSED [ 71%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH] PASSED [ 72%]
+test/registered/jit/sm120/test_sm120_switches.py::test_switch_spellings[SGLANG_SSD_STREAM_STAGING_SPIN_POLL] PASSED [ 72%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_BF16_GEMV] PASSED [ 72%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_BF16_GEMV_V2] PASSED [ 72%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_BF16_MOE_GEMV] PASSED [ 73%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_FAST_TOPK_SPLITK] PASSED [ 73%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_FUSED_CONV_GDN] PASSED [ 73%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_FUSED_CONV_GDN_NORM] PASSED [ 73%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_FUSED_FP8_KV_STORE] PASSED [ 74%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_FUSE_ROUTER_W13] PASSED [ 74%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_DIRECT_BA_STASH] PASSED [ 74%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_FUSED_GATED_NORM] PASSED [ 74%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_IN_PROJ_FOLD] PASSED [ 75%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_NORM_OUT_FUSE] PASSED [ 75%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_PDL_NORM] PASSED [ 75%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_QKVZBA_VIEWS] PASSED [ 75%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_GDN_WY_STRIDED_INPUT] PASSED [ 75%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_HC_CN_MIX_FUSE] PASSED [ 76%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_HC_COMBINE_NORM] PASSED [ 76%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_HC_MIX_CUDA] PASSED [ 76%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MOE_COLAUNCH] PASSED [ 76%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MOE_MARLIN_GEMV] PASSED [ 77%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM] PASSED [ 77%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MOE_SINGLE_PDL_STREAM] PASSED [ 77%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MOE_SUM_SHARED_GATE] PASSED [ 77%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING] PASSED [ 78%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MXFP8_GEMV] PASSED [ 78%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_MXFP8_GEMV_SILU] PASSED [ 78%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_PLE_POST_FUSE] PASSED [ 78%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_QSA_COMPACT_KV] PASSED [ 79%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_QSA_GRAPH_METADATA] PASSED [ 79%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_QSA_HI_PRI_STREAM] PASSED [ 79%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_QSA_OVERLAP_KV_STORE] PASSED [ 79%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_QSA_SIGMOID_OUT_FUSE] PASSED [ 80%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_QSA_SPARSE_GQA_DECODE] PASSED [ 80%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_ROUTER_FUSED_TOPK] PASSED [ 80%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_ROUTER_GEMV_TOPK] PASSED [ 80%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SM120_ROUTER_V2] PASSED [ 81%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL] PASSED [ 81%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP] PASSED [ 81%]
+test/registered/jit/sm120/test_sm120_switches.py::test_invalid_switch_value_warns_and_uses_default[SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES] PASSED [ 81%]
+test/registered/jit/sm120/test_sm120_switches.py::test_unset_switches_return_their_defaults PASSED [ 81%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_and_environ_list_the_same_names PASSED [ 82%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_BF16_GEMV] PASSED [ 82%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_BF16_GEMV_V2] PASSED [ 82%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_BF16_MOE_GEMV] PASSED [ 82%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FAST_TOPK_SPLITK] PASSED [ 83%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FAST_TOPK_SPLITS] PASSED [ 83%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FAST_TOPK_MIN_COLS] PASSED [ 83%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FAST_TOPK_MAX_BATCH] PASSED [ 83%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FUSED_CONV_GDN] PASSED [ 84%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FUSED_CONV_GDN_NORM] PASSED [ 84%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FUSED_CONV_GDN_VTILES] PASSED [ 84%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FUSED_FP8_KV_STORE] PASSED [ 84%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_FUSE_ROUTER_W13] PASSED [ 85%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_DIRECT_BA_STASH] PASSED [ 85%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_FUSED_GATED_NORM] PASSED [ 85%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_IN_PROJ_FOLD] PASSED [ 85%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_NORM_OUT_FUSE] PASSED [ 86%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_PDL_NORM] PASSED [ 86%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_QKVZBA_VIEWS] PASSED [ 86%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_GDN_WY_STRIDED_INPUT] PASSED [ 86%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_HC_CN_MIX_FUSE] PASSED [ 87%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_HC_CN_MAX_M] PASSED [ 87%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_HC_COMBINE_NORM] PASSED [ 87%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_HC_MIX_CN_MODE] PASSED [ 87%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_HC_MIX_CUDA] PASSED [ 87%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_HC_MIX_MULTI_MODE] PASSED [ 88%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_COLAUNCH] PASSED [ 88%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_COLAUNCH_HCTRIG] PASSED [ 88%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_COLAUNCH_MAX_M] PASSED [ 88%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_COLAUNCH_TKT] PASSED [ 89%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_COLAUNCH_W2D] PASSED [ 89%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_MARLIN_GEMV] PASSED [ 89%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM] PASSED [ 89%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_SINGLE_PDL_STREAM] PASSED [ 90%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_SUM_SHARED_GATE] PASSED [ 90%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_W13_M1_MODE] PASSED [ 90%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_W13_MULTI_MODE] PASSED [ 90%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_W13_TOPK_M1_MODE] PASSED [ 91%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_W2_GROUPED_MODE] PASSED [ 91%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_W2_M1_MODE] PASSED [ 91%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MOE_W2_MODE] PASSED [ 91%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING] PASSED [ 92%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MXFP8_GEMV] PASSED [ 92%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_MXFP8_GEMV_SILU] PASSED [ 92%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_PLE_POST_FUSE] PASSED [ 92%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_QSA_COMPACT_KV] PASSED [ 93%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_QSA_GRAPH_METADATA] PASSED [ 93%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_QSA_HI_PRI_STREAM] PASSED [ 93%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_QSA_OVERLAP_KV_STORE] PASSED [ 93%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_QSA_SIGMOID_OUT_FUSE] PASSED [ 93%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_QSA_SPARSE_GQA_DECODE] PASSED [ 94%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_ROUTER_FUSED_TOPK] PASSED [ 94%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_ROUTER_GEMV_TOPK] PASSED [ 94%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SM120_ROUTER_V2] PASSED [ 94%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL] PASSED [ 95%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP] PASSED [ 95%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SSD_STREAM_LOG_EVERY] PASSED [ 95%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES] PASSED [ 95%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH] PASSED [ 96%]
+test/registered/jit/sm120/test_sm120_switches.py::test_doc_default_matches_environ[SGLANG_SSD_STREAM_STAGING_SPIN_POLL] PASSED [ 96%]
+test/registered/jit/sm120/test_sm120_switches.py::test_renamed_table_matches_code PASSED [ 96%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_GDN_FUSE_NORM-SGLANG_SM120_GDN_FUSED_GATED_NORM] PASSED [ 96%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_GDN_WY_STRIDED_QKV-SGLANG_SM120_GDN_WY_STRIDED_INPUT] PASSED [ 97%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_MOE_CRITICAL_PDL_STREAM-SGLANG_SM120_MOE_SHARED_EXPERT_ALT_STREAM] PASSED [ 97%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_MOE_SINGLE_STREAM-SGLANG_SM120_MOE_SINGLE_PDL_STREAM] PASSED [ 97%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_MOE_W4A16_GEMV-SGLANG_SM120_MOE_MARLIN_GEMV] PASSED [ 97%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_MTP_PRUNE_DRAFT_EXTEND-SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING] PASSED [ 98%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_QSA_IN_GRAPH_META-SGLANG_SM120_QSA_GRAPH_METADATA] PASSED [ 98%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SM120_ZERO_COPY_QKVZBA-SGLANG_SM120_GDN_QKVZBA_VIEWS] PASSED [ 98%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SSD_STREAM_FAST_GRAPH_SIGNAL-SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL] PASSED [ 98%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SSD_STREAM_GRAPH_OVERLAP-SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP] PASSED [ 99%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SSD_STREAM_RAM_HUGEPAGE-SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES] PASSED [ 99%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SSD_STREAM_SPIN_POLL-SGLANG_SSD_STREAM_STAGING_SPIN_POLL] PASSED [ 99%]
+test/registered/jit/sm120/test_sm120_switches.py::test_old_name_stops_import_and_names_the_new_one[SGLANG_SSD_STREAM_STAGE_A_PREFIX-SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH] PASSED [ 99%]
+test/registered/jit/sm120/test_sm120_switches.py::test_no_undocumented_names_are_read PASSED [100%]
+
+=================================== FAILURES ===================================
+_____________ test_fused_conv1d_gdn_decode[False-False-dt_dtype0] ______________
+
+fuse_norm = False, sigmoid = False, dt_dtype = torch.bfloat16
+
+    @pytest.mark.parametrize("dt_dtype", [torch.bfloat16, torch.float32])
+    @pytest.mark.parametrize("fuse_norm,sigmoid", [(False, False), (True, False), (True, True)])
+    def test_fused_conv1d_gdn_decode(fuse_norm, sigmoid, dt_dtype):
+        """SGLANG_SM120_FUSED_CONV_GDN (+ _NORM): output and both state updates vs the stock conv + Triton GDN path."""
+        from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import fused_conv1d_gdn_decode_sm120
+    
+        c = _gdn_case(seed=11, dt_dtype=dt_dtype)
+        mixed_ref, o_ref, conv_ref, ssm_ref = _gdn_reference(c)
+        slot = int(c["idx"][0])
+        s_old = c["ssm"][slot].float()
+        s_new = ssm_ref[slot].float()
+        # The state update is decay * S_old + k (x) delta with decay <= 1, so its
+        # terms are bounded by M = 2|S_old| + |S_new|. The reference rounds the
+        # conv output (q, k, v) and the state to BF16; the fused kernel may not.
+        # Allow a 1-ulp state flip plus four 2^-7 terms (q, k, v, state) of M.
+        m_s = 2 * s_old.abs() + s_new.abs()
+        q = mixed_ref[0, :2048].float().view(16, 128)
+        qhat = (q / q.norm(dim=-1, keepdim=True)).repeat_interleave(3, dim=0) * 128**-0.5
+        a_o = torch.einsum("hvk,hk->hv", m_s, qhat.abs())
+        o_bound = BF16_ULP * o_ref.abs() + 4 * BF16_ULP * a_o
+        s_bound = BF16_ULP * s_new.abs() + 4 * BF16_ULP * m_s
+    
+        conv_state, ssm = c["conv_state"].clone(), c["ssm"].clone()
+        out = fused_conv1d_gdn_decode_sm120(
+            mixed_qkv=c["mixed"], conv_state=conv_state, conv_w=c["conv_w"], a=c["a"], b=c["b"],
+            A_log=c["A_log"], dt_bias=c["dt_bias"], ssm_state=ssm, cache_indices=c["idx"],
+            z=c["z"], norm_w=c["norm_w"] if fuse_norm else c["A_log"], eps=1e-6, scale=128**-0.5,
+            fuse_gated_norm=fuse_norm, is_sigmoid=sigmoid,
+        ).float()
+        # The conv state is a shift of BF16 inputs: exact.
+        assert torch.equal(conv_state, conv_ref), "conv state"
+>       assert_within("ssm state", ssm[slot], s_new, s_bound)
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'ssm state'
+out = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2070e-01,  ..., -5.2490e-02,
+          -1.5259e-03, -3.5400e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9062e-02,
+           1.3367e-02, -3.4912e-02]]], device='cuda:0')
+ref = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2168e-01,  ..., -5.2734e-02,
+          -1.4038e-03, -3.5645e-02],
+         [ 1....     [ 9.2773e-03,  1.1292e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3306e-02, -3.5156e-02]]], device='cuda:0')
+bound = tensor([[[7.9803e-03, 6.7711e-03, 1.7021e-02,  ..., 6.5460e-03,
+          9.2711e-03, 9.8763e-03],
+         [1.3860e-0...,
+         [2.3613e-03, 2.2187e-03, 8.7013e-03,  ..., 9.2258e-03,
+          1.6336e-03, 1.1139e-02]]], device='cuda:0')
+
+    def assert_within(name: str, out: torch.Tensor, ref: torch.Tensor, bound: torch.Tensor) -> float:
+        """Fail if |out - ref| > bound anywhere; return max(|out - ref| / bound)."""
+        out = out.float()
+        ref = ref.float()
+        assert out.shape == ref.shape, (name, out.shape, ref.shape)
+        assert torch.isfinite(out).all(), f"{name}: non-finite output"
+        err = (out - ref).abs()
+        bound = torch.broadcast_to(bound.float(), err.shape)
+        ratio = err / bound.clamp_min(1e-30)
+        worst = float(ratio.max())
+        bad = err > bound
+        if bad.any():
+            idx = tuple(int(i) for i in (ratio == ratio.max()).nonzero()[0])
+>           raise AssertionError(
+                f"{name}: {int(bad.sum())}/{err.numel()} elements exceed the bound; worst "
+                f"at {idx}: out={float(out[idx]):.6g} ref={float(ref[idx]):.6g} "
+                f"err={float(err[idx]):.3g} bound={float(bound[idx]):.3g}"
+            )
+E           AssertionError: ssm state: 18/786432 elements exceed the bound; worst at (1, 40, 80): out=5.79357e-05 ref=8.10623e-05 err=2.31e-05 bound=3.82e-06
+
+test/registered/jit/sm120/sm120_kernel_utils.py:50: AssertionError
+_____________ test_fused_conv1d_gdn_decode[False-False-dt_dtype1] ______________
+
+fuse_norm = False, sigmoid = False, dt_dtype = torch.float32
+
+    @pytest.mark.parametrize("dt_dtype", [torch.bfloat16, torch.float32])
+    @pytest.mark.parametrize("fuse_norm,sigmoid", [(False, False), (True, False), (True, True)])
+    def test_fused_conv1d_gdn_decode(fuse_norm, sigmoid, dt_dtype):
+        """SGLANG_SM120_FUSED_CONV_GDN (+ _NORM): output and both state updates vs the stock conv + Triton GDN path."""
+        from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import fused_conv1d_gdn_decode_sm120
+    
+        c = _gdn_case(seed=11, dt_dtype=dt_dtype)
+        mixed_ref, o_ref, conv_ref, ssm_ref = _gdn_reference(c)
+        slot = int(c["idx"][0])
+        s_old = c["ssm"][slot].float()
+        s_new = ssm_ref[slot].float()
+        # The state update is decay * S_old + k (x) delta with decay <= 1, so its
+        # terms are bounded by M = 2|S_old| + |S_new|. The reference rounds the
+        # conv output (q, k, v) and the state to BF16; the fused kernel may not.
+        # Allow a 1-ulp state flip plus four 2^-7 terms (q, k, v, state) of M.
+        m_s = 2 * s_old.abs() + s_new.abs()
+        q = mixed_ref[0, :2048].float().view(16, 128)
+        qhat = (q / q.norm(dim=-1, keepdim=True)).repeat_interleave(3, dim=0) * 128**-0.5
+        a_o = torch.einsum("hvk,hk->hv", m_s, qhat.abs())
+        o_bound = BF16_ULP * o_ref.abs() + 4 * BF16_ULP * a_o
+        s_bound = BF16_ULP * s_new.abs() + 4 * BF16_ULP * m_s
+    
+        conv_state, ssm = c["conv_state"].clone(), c["ssm"].clone()
+        out = fused_conv1d_gdn_decode_sm120(
+            mixed_qkv=c["mixed"], conv_state=conv_state, conv_w=c["conv_w"], a=c["a"], b=c["b"],
+            A_log=c["A_log"], dt_bias=c["dt_bias"], ssm_state=ssm, cache_indices=c["idx"],
+            z=c["z"], norm_w=c["norm_w"] if fuse_norm else c["A_log"], eps=1e-6, scale=128**-0.5,
+            fuse_gated_norm=fuse_norm, is_sigmoid=sigmoid,
+        ).float()
+        # The conv state is a shift of BF16 inputs: exact.
+        assert torch.equal(conv_state, conv_ref), "conv state"
+>       assert_within("ssm state", ssm[slot], s_new, s_bound)
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'ssm state'
+out = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2070e-01,  ..., -5.2490e-02,
+          -1.5259e-03, -3.5400e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3367e-02, -3.5156e-02]]], device='cuda:0')
+ref = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2168e-01,  ..., -5.2734e-02,
+          -1.4038e-03, -3.5645e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3306e-02, -3.5156e-02]]], device='cuda:0')
+bound = tensor([[[7.9803e-03, 6.7711e-03, 1.7021e-02,  ..., 6.5460e-03,
+          9.2711e-03, 9.8763e-03],
+         [1.3860e-0...,
+         [2.3613e-03, 2.2211e-03, 8.7013e-03,  ..., 9.2258e-03,
+          1.6336e-03, 1.1139e-02]]], device='cuda:0')
+
+    def assert_within(name: str, out: torch.Tensor, ref: torch.Tensor, bound: torch.Tensor) -> float:
+        """Fail if |out - ref| > bound anywhere; return max(|out - ref| / bound)."""
+        out = out.float()
+        ref = ref.float()
+        assert out.shape == ref.shape, (name, out.shape, ref.shape)
+        assert torch.isfinite(out).all(), f"{name}: non-finite output"
+        err = (out - ref).abs()
+        bound = torch.broadcast_to(bound.float(), err.shape)
+        ratio = err / bound.clamp_min(1e-30)
+        worst = float(ratio.max())
+        bad = err > bound
+        if bad.any():
+            idx = tuple(int(i) for i in (ratio == ratio.max()).nonzero()[0])
+>           raise AssertionError(
+                f"{name}: {int(bad.sum())}/{err.numel()} elements exceed the bound; worst "
+                f"at {idx}: out={float(out[idx]):.6g} ref={float(ref[idx]):.6g} "
+                f"err={float(err[idx]):.3g} bound={float(bound[idx]):.3g}"
+            )
+E           AssertionError: ssm state: 18/786432 elements exceed the bound; worst at (1, 40, 80): out=5.79357e-05 ref=8.10623e-05 err=2.31e-05 bound=3.82e-06
+
+test/registered/jit/sm120/sm120_kernel_utils.py:50: AssertionError
+______________ test_fused_conv1d_gdn_decode[True-False-dt_dtype0] ______________
+
+fuse_norm = True, sigmoid = False, dt_dtype = torch.bfloat16
+
+    @pytest.mark.parametrize("dt_dtype", [torch.bfloat16, torch.float32])
+    @pytest.mark.parametrize("fuse_norm,sigmoid", [(False, False), (True, False), (True, True)])
+    def test_fused_conv1d_gdn_decode(fuse_norm, sigmoid, dt_dtype):
+        """SGLANG_SM120_FUSED_CONV_GDN (+ _NORM): output and both state updates vs the stock conv + Triton GDN path."""
+        from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import fused_conv1d_gdn_decode_sm120
+    
+        c = _gdn_case(seed=11, dt_dtype=dt_dtype)
+        mixed_ref, o_ref, conv_ref, ssm_ref = _gdn_reference(c)
+        slot = int(c["idx"][0])
+        s_old = c["ssm"][slot].float()
+        s_new = ssm_ref[slot].float()
+        # The state update is decay * S_old + k (x) delta with decay <= 1, so its
+        # terms are bounded by M = 2|S_old| + |S_new|. The reference rounds the
+        # conv output (q, k, v) and the state to BF16; the fused kernel may not.
+        # Allow a 1-ulp state flip plus four 2^-7 terms (q, k, v, state) of M.
+        m_s = 2 * s_old.abs() + s_new.abs()
+        q = mixed_ref[0, :2048].float().view(16, 128)
+        qhat = (q / q.norm(dim=-1, keepdim=True)).repeat_interleave(3, dim=0) * 128**-0.5
+        a_o = torch.einsum("hvk,hk->hv", m_s, qhat.abs())
+        o_bound = BF16_ULP * o_ref.abs() + 4 * BF16_ULP * a_o
+        s_bound = BF16_ULP * s_new.abs() + 4 * BF16_ULP * m_s
+    
+        conv_state, ssm = c["conv_state"].clone(), c["ssm"].clone()
+        out = fused_conv1d_gdn_decode_sm120(
+            mixed_qkv=c["mixed"], conv_state=conv_state, conv_w=c["conv_w"], a=c["a"], b=c["b"],
+            A_log=c["A_log"], dt_bias=c["dt_bias"], ssm_state=ssm, cache_indices=c["idx"],
+            z=c["z"], norm_w=c["norm_w"] if fuse_norm else c["A_log"], eps=1e-6, scale=128**-0.5,
+            fuse_gated_norm=fuse_norm, is_sigmoid=sigmoid,
+        ).float()
+        # The conv state is a shift of BF16 inputs: exact.
+        assert torch.equal(conv_state, conv_ref), "conv state"
+>       assert_within("ssm state", ssm[slot], s_new, s_bound)
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'ssm state'
+out = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2070e-01,  ..., -5.2490e-02,
+          -1.5259e-03, -3.5400e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9062e-02,
+           1.3367e-02, -3.4912e-02]]], device='cuda:0')
+ref = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2168e-01,  ..., -5.2734e-02,
+          -1.4038e-03, -3.5645e-02],
+         [ 1....     [ 9.2773e-03,  1.1292e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3306e-02, -3.5156e-02]]], device='cuda:0')
+bound = tensor([[[7.9803e-03, 6.7711e-03, 1.7021e-02,  ..., 6.5460e-03,
+          9.2711e-03, 9.8763e-03],
+         [1.3860e-0...,
+         [2.3613e-03, 2.2187e-03, 8.7013e-03,  ..., 9.2258e-03,
+          1.6336e-03, 1.1139e-02]]], device='cuda:0')
+
+    def assert_within(name: str, out: torch.Tensor, ref: torch.Tensor, bound: torch.Tensor) -> float:
+        """Fail if |out - ref| > bound anywhere; return max(|out - ref| / bound)."""
+        out = out.float()
+        ref = ref.float()
+        assert out.shape == ref.shape, (name, out.shape, ref.shape)
+        assert torch.isfinite(out).all(), f"{name}: non-finite output"
+        err = (out - ref).abs()
+        bound = torch.broadcast_to(bound.float(), err.shape)
+        ratio = err / bound.clamp_min(1e-30)
+        worst = float(ratio.max())
+        bad = err > bound
+        if bad.any():
+            idx = tuple(int(i) for i in (ratio == ratio.max()).nonzero()[0])
+>           raise AssertionError(
+                f"{name}: {int(bad.sum())}/{err.numel()} elements exceed the bound; worst "
+                f"at {idx}: out={float(out[idx]):.6g} ref={float(ref[idx]):.6g} "
+                f"err={float(err[idx]):.3g} bound={float(bound[idx]):.3g}"
+            )
+E           AssertionError: ssm state: 18/786432 elements exceed the bound; worst at (1, 40, 80): out=5.79357e-05 ref=8.10623e-05 err=2.31e-05 bound=3.82e-06
+
+test/registered/jit/sm120/sm120_kernel_utils.py:50: AssertionError
+______________ test_fused_conv1d_gdn_decode[True-False-dt_dtype1] ______________
+
+fuse_norm = True, sigmoid = False, dt_dtype = torch.float32
+
+    @pytest.mark.parametrize("dt_dtype", [torch.bfloat16, torch.float32])
+    @pytest.mark.parametrize("fuse_norm,sigmoid", [(False, False), (True, False), (True, True)])
+    def test_fused_conv1d_gdn_decode(fuse_norm, sigmoid, dt_dtype):
+        """SGLANG_SM120_FUSED_CONV_GDN (+ _NORM): output and both state updates vs the stock conv + Triton GDN path."""
+        from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import fused_conv1d_gdn_decode_sm120
+    
+        c = _gdn_case(seed=11, dt_dtype=dt_dtype)
+        mixed_ref, o_ref, conv_ref, ssm_ref = _gdn_reference(c)
+        slot = int(c["idx"][0])
+        s_old = c["ssm"][slot].float()
+        s_new = ssm_ref[slot].float()
+        # The state update is decay * S_old + k (x) delta with decay <= 1, so its
+        # terms are bounded by M = 2|S_old| + |S_new|. The reference rounds the
+        # conv output (q, k, v) and the state to BF16; the fused kernel may not.
+        # Allow a 1-ulp state flip plus four 2^-7 terms (q, k, v, state) of M.
+        m_s = 2 * s_old.abs() + s_new.abs()
+        q = mixed_ref[0, :2048].float().view(16, 128)
+        qhat = (q / q.norm(dim=-1, keepdim=True)).repeat_interleave(3, dim=0) * 128**-0.5
+        a_o = torch.einsum("hvk,hk->hv", m_s, qhat.abs())
+        o_bound = BF16_ULP * o_ref.abs() + 4 * BF16_ULP * a_o
+        s_bound = BF16_ULP * s_new.abs() + 4 * BF16_ULP * m_s
+    
+        conv_state, ssm = c["conv_state"].clone(), c["ssm"].clone()
+        out = fused_conv1d_gdn_decode_sm120(
+            mixed_qkv=c["mixed"], conv_state=conv_state, conv_w=c["conv_w"], a=c["a"], b=c["b"],
+            A_log=c["A_log"], dt_bias=c["dt_bias"], ssm_state=ssm, cache_indices=c["idx"],
+            z=c["z"], norm_w=c["norm_w"] if fuse_norm else c["A_log"], eps=1e-6, scale=128**-0.5,
+            fuse_gated_norm=fuse_norm, is_sigmoid=sigmoid,
+        ).float()
+        # The conv state is a shift of BF16 inputs: exact.
+        assert torch.equal(conv_state, conv_ref), "conv state"
+>       assert_within("ssm state", ssm[slot], s_new, s_bound)
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'ssm state'
+out = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2070e-01,  ..., -5.2490e-02,
+          -1.5259e-03, -3.5400e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3367e-02, -3.5156e-02]]], device='cuda:0')
+ref = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2168e-01,  ..., -5.2734e-02,
+          -1.4038e-03, -3.5645e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3306e-02, -3.5156e-02]]], device='cuda:0')
+bound = tensor([[[7.9803e-03, 6.7711e-03, 1.7021e-02,  ..., 6.5460e-03,
+          9.2711e-03, 9.8763e-03],
+         [1.3860e-0...,
+         [2.3613e-03, 2.2211e-03, 8.7013e-03,  ..., 9.2258e-03,
+          1.6336e-03, 1.1139e-02]]], device='cuda:0')
+
+    def assert_within(name: str, out: torch.Tensor, ref: torch.Tensor, bound: torch.Tensor) -> float:
+        """Fail if |out - ref| > bound anywhere; return max(|out - ref| / bound)."""
+        out = out.float()
+        ref = ref.float()
+        assert out.shape == ref.shape, (name, out.shape, ref.shape)
+        assert torch.isfinite(out).all(), f"{name}: non-finite output"
+        err = (out - ref).abs()
+        bound = torch.broadcast_to(bound.float(), err.shape)
+        ratio = err / bound.clamp_min(1e-30)
+        worst = float(ratio.max())
+        bad = err > bound
+        if bad.any():
+            idx = tuple(int(i) for i in (ratio == ratio.max()).nonzero()[0])
+>           raise AssertionError(
+                f"{name}: {int(bad.sum())}/{err.numel()} elements exceed the bound; worst "
+                f"at {idx}: out={float(out[idx]):.6g} ref={float(ref[idx]):.6g} "
+                f"err={float(err[idx]):.3g} bound={float(bound[idx]):.3g}"
+            )
+E           AssertionError: ssm state: 18/786432 elements exceed the bound; worst at (1, 40, 80): out=5.79357e-05 ref=8.10623e-05 err=2.31e-05 bound=3.82e-06
+
+test/registered/jit/sm120/sm120_kernel_utils.py:50: AssertionError
+______________ test_fused_conv1d_gdn_decode[True-True-dt_dtype0] _______________
+
+fuse_norm = True, sigmoid = True, dt_dtype = torch.bfloat16
+
+    @pytest.mark.parametrize("dt_dtype", [torch.bfloat16, torch.float32])
+    @pytest.mark.parametrize("fuse_norm,sigmoid", [(False, False), (True, False), (True, True)])
+    def test_fused_conv1d_gdn_decode(fuse_norm, sigmoid, dt_dtype):
+        """SGLANG_SM120_FUSED_CONV_GDN (+ _NORM): output and both state updates vs the stock conv + Triton GDN path."""
+        from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import fused_conv1d_gdn_decode_sm120
+    
+        c = _gdn_case(seed=11, dt_dtype=dt_dtype)
+        mixed_ref, o_ref, conv_ref, ssm_ref = _gdn_reference(c)
+        slot = int(c["idx"][0])
+        s_old = c["ssm"][slot].float()
+        s_new = ssm_ref[slot].float()
+        # The state update is decay * S_old + k (x) delta with decay <= 1, so its
+        # terms are bounded by M = 2|S_old| + |S_new|. The reference rounds the
+        # conv output (q, k, v) and the state to BF16; the fused kernel may not.
+        # Allow a 1-ulp state flip plus four 2^-7 terms (q, k, v, state) of M.
+        m_s = 2 * s_old.abs() + s_new.abs()
+        q = mixed_ref[0, :2048].float().view(16, 128)
+        qhat = (q / q.norm(dim=-1, keepdim=True)).repeat_interleave(3, dim=0) * 128**-0.5
+        a_o = torch.einsum("hvk,hk->hv", m_s, qhat.abs())
+        o_bound = BF16_ULP * o_ref.abs() + 4 * BF16_ULP * a_o
+        s_bound = BF16_ULP * s_new.abs() + 4 * BF16_ULP * m_s
+    
+        conv_state, ssm = c["conv_state"].clone(), c["ssm"].clone()
+        out = fused_conv1d_gdn_decode_sm120(
+            mixed_qkv=c["mixed"], conv_state=conv_state, conv_w=c["conv_w"], a=c["a"], b=c["b"],
+            A_log=c["A_log"], dt_bias=c["dt_bias"], ssm_state=ssm, cache_indices=c["idx"],
+            z=c["z"], norm_w=c["norm_w"] if fuse_norm else c["A_log"], eps=1e-6, scale=128**-0.5,
+            fuse_gated_norm=fuse_norm, is_sigmoid=sigmoid,
+        ).float()
+        # The conv state is a shift of BF16 inputs: exact.
+        assert torch.equal(conv_state, conv_ref), "conv state"
+>       assert_within("ssm state", ssm[slot], s_new, s_bound)
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'ssm state'
+out = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2070e-01,  ..., -5.2490e-02,
+          -1.5259e-03, -3.5400e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9062e-02,
+           1.3367e-02, -3.4912e-02]]], device='cuda:0')
+ref = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2168e-01,  ..., -5.2734e-02,
+          -1.4038e-03, -3.5645e-02],
+         [ 1....     [ 9.2773e-03,  1.1292e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3306e-02, -3.5156e-02]]], device='cuda:0')
+bound = tensor([[[7.9803e-03, 6.7711e-03, 1.7021e-02,  ..., 6.5460e-03,
+          9.2711e-03, 9.8763e-03],
+         [1.3860e-0...,
+         [2.3613e-03, 2.2187e-03, 8.7013e-03,  ..., 9.2258e-03,
+          1.6336e-03, 1.1139e-02]]], device='cuda:0')
+
+    def assert_within(name: str, out: torch.Tensor, ref: torch.Tensor, bound: torch.Tensor) -> float:
+        """Fail if |out - ref| > bound anywhere; return max(|out - ref| / bound)."""
+        out = out.float()
+        ref = ref.float()
+        assert out.shape == ref.shape, (name, out.shape, ref.shape)
+        assert torch.isfinite(out).all(), f"{name}: non-finite output"
+        err = (out - ref).abs()
+        bound = torch.broadcast_to(bound.float(), err.shape)
+        ratio = err / bound.clamp_min(1e-30)
+        worst = float(ratio.max())
+        bad = err > bound
+        if bad.any():
+            idx = tuple(int(i) for i in (ratio == ratio.max()).nonzero()[0])
+>           raise AssertionError(
+                f"{name}: {int(bad.sum())}/{err.numel()} elements exceed the bound; worst "
+                f"at {idx}: out={float(out[idx]):.6g} ref={float(ref[idx]):.6g} "
+                f"err={float(err[idx]):.3g} bound={float(bound[idx]):.3g}"
+            )
+E           AssertionError: ssm state: 18/786432 elements exceed the bound; worst at (1, 40, 80): out=5.79357e-05 ref=8.10623e-05 err=2.31e-05 bound=3.82e-06
+
+test/registered/jit/sm120/sm120_kernel_utils.py:50: AssertionError
+______________ test_fused_conv1d_gdn_decode[True-True-dt_dtype1] _______________
+
+fuse_norm = True, sigmoid = True, dt_dtype = torch.float32
+
+    @pytest.mark.parametrize("dt_dtype", [torch.bfloat16, torch.float32])
+    @pytest.mark.parametrize("fuse_norm,sigmoid", [(False, False), (True, False), (True, True)])
+    def test_fused_conv1d_gdn_decode(fuse_norm, sigmoid, dt_dtype):
+        """SGLANG_SM120_FUSED_CONV_GDN (+ _NORM): output and both state updates vs the stock conv + Triton GDN path."""
+        from sglang.kernels.ops.mamba.fused_conv1d_gdn_decode_sm120 import fused_conv1d_gdn_decode_sm120
+    
+        c = _gdn_case(seed=11, dt_dtype=dt_dtype)
+        mixed_ref, o_ref, conv_ref, ssm_ref = _gdn_reference(c)
+        slot = int(c["idx"][0])
+        s_old = c["ssm"][slot].float()
+        s_new = ssm_ref[slot].float()
+        # The state update is decay * S_old + k (x) delta with decay <= 1, so its
+        # terms are bounded by M = 2|S_old| + |S_new|. The reference rounds the
+        # conv output (q, k, v) and the state to BF16; the fused kernel may not.
+        # Allow a 1-ulp state flip plus four 2^-7 terms (q, k, v, state) of M.
+        m_s = 2 * s_old.abs() + s_new.abs()
+        q = mixed_ref[0, :2048].float().view(16, 128)
+        qhat = (q / q.norm(dim=-1, keepdim=True)).repeat_interleave(3, dim=0) * 128**-0.5
+        a_o = torch.einsum("hvk,hk->hv", m_s, qhat.abs())
+        o_bound = BF16_ULP * o_ref.abs() + 4 * BF16_ULP * a_o
+        s_bound = BF16_ULP * s_new.abs() + 4 * BF16_ULP * m_s
+    
+        conv_state, ssm = c["conv_state"].clone(), c["ssm"].clone()
+        out = fused_conv1d_gdn_decode_sm120(
+            mixed_qkv=c["mixed"], conv_state=conv_state, conv_w=c["conv_w"], a=c["a"], b=c["b"],
+            A_log=c["A_log"], dt_bias=c["dt_bias"], ssm_state=ssm, cache_indices=c["idx"],
+            z=c["z"], norm_w=c["norm_w"] if fuse_norm else c["A_log"], eps=1e-6, scale=128**-0.5,
+            fuse_gated_norm=fuse_norm, is_sigmoid=sigmoid,
+        ).float()
+        # The conv state is a shift of BF16 inputs: exact.
+        assert torch.equal(conv_state, conv_ref), "conv state"
+>       assert_within("ssm state", ssm[slot], s_new, s_bound)
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'ssm state'
+out = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2070e-01,  ..., -5.2490e-02,
+          -1.5259e-03, -3.5400e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3367e-02, -3.5156e-02]]], device='cuda:0')
+ref = tensor([[[ 2.1484e-02,  7.3730e-02,  2.2168e-01,  ..., -5.2734e-02,
+          -1.4038e-03, -3.5645e-02],
+         [ 1....     [ 9.2773e-03,  1.1353e-02, -4.1504e-02,  ...,  3.9307e-02,
+           1.3306e-02, -3.5156e-02]]], device='cuda:0')
+bound = tensor([[[7.9803e-03, 6.7711e-03, 1.7021e-02,  ..., 6.5460e-03,
+          9.2711e-03, 9.8763e-03],
+         [1.3860e-0...,
+         [2.3613e-03, 2.2211e-03, 8.7013e-03,  ..., 9.2258e-03,
+          1.6336e-03, 1.1139e-02]]], device='cuda:0')
+
+    def assert_within(name: str, out: torch.Tensor, ref: torch.Tensor, bound: torch.Tensor) -> float:
+        """Fail if |out - ref| > bound anywhere; return max(|out - ref| / bound)."""
+        out = out.float()
+        ref = ref.float()
+        assert out.shape == ref.shape, (name, out.shape, ref.shape)
+        assert torch.isfinite(out).all(), f"{name}: non-finite output"
+        err = (out - ref).abs()
+        bound = torch.broadcast_to(bound.float(), err.shape)
+        ratio = err / bound.clamp_min(1e-30)
+        worst = float(ratio.max())
+        bad = err > bound
+        if bad.any():
+            idx = tuple(int(i) for i in (ratio == ratio.max()).nonzero()[0])
+>           raise AssertionError(
+                f"{name}: {int(bad.sum())}/{err.numel()} elements exceed the bound; worst "
+                f"at {idx}: out={float(out[idx]):.6g} ref={float(ref[idx]):.6g} "
+                f"err={float(err[idx]):.3g} bound={float(bound[idx]):.3g}"
+            )
+E           AssertionError: ssm state: 18/786432 elements exceed the bound; worst at (1, 40, 80): out=5.79357e-05 ref=8.10623e-05 err=2.31e-05 bound=3.82e-06
+
+test/registered/jit/sm120/sm120_kernel_utils.py:50: AssertionError
+____________________________ test_fused_ple_post[8] ____________________________
+
+b = 8
+
+    @pytest.mark.parametrize("b", [1, 2, 3, 4, 8])
+    def test_fused_ple_post(b):
+        """SGLANG_SM120_PLE_POST_FUSE: output and short-conv state vs the model's unfused decode path."""
+        from sglang.kernels.ops.elementwise.qwen4_ple_post_sm120 import (
+            can_fuse_qwen4_ple_post_sm120,
+            fused_qwen4_ple_post_sm120,
+        )
+    
+        eps = 1e-6
+        c = _ple_case(b, seed=20 + b)
+        ref = _ple_reference(c, eps)
+        # Error budget, each a 1-ulp (2^-7) difference at a BF16 rounding the
+        # fallback makes and the fused kernel may place differently:
+        # gate: the two norm outputs and the products (2^-6 of sum |kn qn| / sqrt(2560)) and the sum (2^-7 |gate|);
+        # sign-sqrt then sigmoid' <= 1/4, using |sqrt a - sqrt b| <= sqrt|a - b| near zero;
+        # gated value, its norm, the conv output and the SiLU output, then one ulp of the result.
+        g_abs = (ref["kn"].abs() * ref["qn"].abs()).sum(-1, keepdim=True) / math.sqrt(HS)
+        d_gate = 2.0**-6 * g_abs + BF16_ULP * ref["gate"].abs()
+        d_sig = 0.25 * torch.minimum(d_gate / (2 * ref["gate"].abs().sqrt().clamp_min(1e-12)), d_gate.sqrt())
+        d_gv = (d_sig * c["value"].float().abs().unsqueeze(-2)).flatten(-2) + BF16_ULP * ref["gv"].abs()
+        d_gvn = _rmsnorm_err(ref["gv"], d_gv, 1 + c["nc"].float(), HS, eps) + BF16_ULP * ref["gvn"].abs()
+        w_new = c["conv_w"][:, 0, 3].float().abs()
+        d_conv = w_new * d_gvn + BF16_ULP * ref["conv"].abs()
+        bound = BF16_ULP * ref["out"].abs() + d_gv + 1.1 * d_conv + BF16_ULP * F.silu(ref["conv"]).abs()
+    
+        conv_state = c["conv_state"].clone()
+        args = (c["key"], c["query"], c["value"], c["nk"], c["nq"], c["nc"], c["conv_w"], conv_state, c["idx"])
+        assert can_fuse_qwen4_ple_post_sm120(*args, HC, HS, 4, 3)
+        out = fused_qwen4_ple_post_sm120(*args, eps)
+        assert_within(f"ple post b={b}", out, ref["out"], bound)
+        new = conv_state.index_select(0, c["idx"])
+>       assert torch.equal(new[:, :, :8], ref["next_state"][:, :, :8]), "state shift must be exact"
+E       AssertionError: state shift must be exact
+E       assert False
+E        +  where False = <built-in method equal of type object at 0x7a82c499ff20>(tensor([[[ 8.4473e-02, -1.5078e+00, -1.7734e+00,  ..., -1.0469e+00,\n           1.3750e+00, -9.4531e-01],\n         [-8.7891e-01,  1.2500e+00,  7.0312e-01,  ...,  7.4219e-01,\n          -6.6895e-02, -1.3203e+00],\n         [-2.7344e-01, -5.1758e-02,  4.0039e-01,  ..., -1.0205e-01,\n           5.0391e-01,  3.2617e-01],\n         ...,\n         [ 1.1572e-01,  1.5938e+00,  4.4531e-01,  ...,  2.7344e-01,\n           9.6875e-01,  1.9434e-01],\n         [ 1.0938e+00,  2.1875e+00,  5.7422e-01,  ..., -1.5000e+00,\n           1.5234e+00,  7.3828e-01],\n         [ 3.0273e-01,  1.2734e+00, -1.1182e-01,  ...,  1.6562e+00,\n          -1.2969e+00,  4.4727e-01]],\n\n        [[ 5.3125e-01,  2.6562e-01,  2.9102e-01,  ..., -8.3984e-01,\n          -2.2656e-01,  5.8594e-01],\n         [ 1.6250e+00, -9.8438e-01, -1.1484e+00,  ..., -1.0625e+00,\n          -1.1719e+00,  1.3594e+00],\n         [-1.2266e+00,  3.2617e-01, -2.2949e-01,  ..., -6.9531e-01,\n           4.2114e-03, -1.2578e+00],\n         ...,\n         [-6.2109e-01, -2.4688e+00, -1.9434e-01,  ..., -2.7539e-01,\n           3.9844e-01,  1.5000e+00],\n         [-1.0986e-01,  4.1992e-01,  9.6484e-01,  ...,  1.7422e+00,\n           9.6875e-01,  1.3580e-03],\n         [ 2....1641e+00, -3.2471e-02,  ..., -5.5078e-01,\n           7.1289e-02,  7.1875e-01],\n         [ 3.9648e-01,  1.2422e+00,  9.3750e-02,  ..., -1.4062e+00,\n          -9.5312e-01, -4.3945e-01],\n         ...,\n         [-4.8438e-01,  3.8818e-02, -1.2422e+00,  ..., -1.0938e+00,\n           5.4688e-01,  3.2227e-01],\n         [ 1.0156e+00,  6.0547e-01,  2.5977e-01,  ...,  1.5469e+00,\n          -3.5547e-01,  1.2500e+00],\n         [ 1.3828e+00,  2.8320e-01,  1.4453e-01,  ..., -1.1875e+00,\n          -1.4404e-02,  6.1328e-01]],\n\n        [[ 2.2070e-01, -1.3672e+00,  6.2109e-01,  ...,  3.8672e-01,\n          -1.3984e+00, -1.5938e+00],\n         [ 5.8594e-01,  8.5156e-01,  1.9062e+00,  ...,  7.1875e-01,\n           2.3438e+00,  2.2461e-01],\n         [ 7.1875e-01, -8.4375e-01,  1.7422e+00,  ..., -1.6968e-02,\n          -1.2344e+00, -2.7812e+00],\n         ...,\n         [-1.3516e+00,  2.8711e-01,  3.5400e-02,  ...,  2.8906e-01,\n           7.8125e-02, -1.2812e+00],\n         [ 9.9219e-01, -1.3047e+00, -4.5703e-01,  ...,  2.9688e-01,\n           3.0273e-01,  2.1387e-01],\n         [ 1.6953e+00, -1.7109e+00,  2.0215e-01,  ...,  1.1797e+00,\n           5.0391e-01,  2.9688e-01]]], device='cuda:0', dtype=torch.bfloat16), tensor([[[ 8.4473e-02, -1.5078e+00, -1.7734e+00,  ..., -1.0469e+00,\n           1.3750e+00, -9.4531e-01],\n         [-8.7891e-01,  1.2500e+00,  7.0312e-01,  ...,  7.4219e-01,\n          -6.6895e-02, -1.3203e+00],\n         [-2.7344e-01, -5.1758e-02,  4.0039e-01,  ..., -1.0205e-01,\n           5.0391e-01,  3.2617e-01],\n         ...,\n         [ 1.1572e-01,  1.5938e+00,  4.4531e-01,  ...,  2.7344e-01,\n           9.6875e-01,  1.9434e-01],\n         [ 1.0938e+00,  2.1875e+00,  5.7422e-01,  ..., -1.5000e+00,\n           1.5234e+00,  7.3828e-01],\n         [ 3.0273e-01,  1.2734e+00, -1.1182e-01,  ...,  1.6562e+00,\n          -1.2969e+00,  4.4727e-01]],\n\n        [[ 5.3125e-01,  2.6562e-01,  2.9102e-01,  ..., -8.3984e-01,\n          -2.2656e-01,  5.8594e-01],\n         [ 1.6250e+00, -9.8438e-01, -1.1484e+00,  ..., -1.0625e+00,\n          -1.1719e+00,  1.3594e+00],\n         [-1.2266e+00,  3.2617e-01, -2.2949e-01,  ..., -6.9531e-01,\n           4.2114e-03, -1.2578e+00],\n         ...,\n         [-6.2109e-01, -2.4688e+00, -1.9434e-01,  ..., -2.7539e-01,\n           3.9844e-01,  1.5000e+00],\n         [-1.0986e-01,  4.1992e-01,  9.6484e-01,  ...,  1.7422e+00,\n           9.6875e-01,  1.3580e-03],\n         [ 2....1641e+00, -3.2471e-02,  ..., -5.5078e-01,\n           7.1289e-02,  7.1875e-01],\n         [ 3.9648e-01,  1.2422e+00,  9.3750e-02,  ..., -1.4062e+00,\n          -9.5312e-01, -4.3945e-01],\n         ...,\n         [-4.8438e-01,  3.8818e-02, -1.2422e+00,  ..., -1.0938e+00,\n           5.4688e-01,  3.2227e-01],\n         [ 1.0156e+00,  6.0547e-01,  2.5977e-01,  ...,  1.5469e+00,\n          -3.5547e-01,  1.2500e+00],\n         [ 1.3828e+00,  2.8320e-01,  1.4453e-01,  ..., -1.1875e+00,\n          -1.4404e-02,  6.1328e-01]],\n\n        [[ 2.2070e-01, -1.3672e+00,  6.2109e-01,  ...,  3.8672e-01,\n          -1.3984e+00, -1.5938e+00],\n         [ 5.8594e-01,  8.5156e-01,  1.9062e+00,  ...,  7.1875e-01,\n           2.3438e+00,  2.2461e-01],\n         [ 7.1875e-01, -8.4375e-01,  1.7422e+00,  ..., -1.6968e-02,\n          -1.2344e+00, -2.7812e+00],\n         ...,\n         [-1.3516e+00,  2.8711e-01,  3.5400e-02,  ...,  2.8906e-01,\n           7.8125e-02, -1.2812e+00],\n         [ 9.9219e-01, -1.3047e+00, -4.5703e-01,  ...,  2.9688e-01,\n           3.0273e-01,  2.1387e-01],\n         [ 1.6953e+00, -1.7109e+00,  2.0215e-01,  ...,  1.1797e+00,\n           5.0391e-01,  2.9688e-01]]], device='cuda:0', dtype=torch.bfloat16))
+E        +    where <built-in method equal of type object at 0x7a82c499ff20> = torch.equal
+
+test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py:196: AssertionError
+__________________________ test_router_gemv_logits[1] __________________________
+
+m = 1
+
+    @pytest.mark.parametrize("m", DECODE_M)
+    def test_router_gemv_logits(m):
+        """Router logits are the BF16 rounding of the FP32 dot product (as stock's BF16 router GEMM)."""
+        from sglang.kernels.ops.moe.router_gemv_topk10 import router_gemv_only
+    
+        x, w, lo, hi = _router_case(m, 600 + m)
+        logits = router_gemv_only(x, w).clone()
+        # Where an FP32 reorder could cross a BF16 rounding midpoint, either neighbour is correct.
+        ok = (logits == lo) | (logits == hi)
+>       assert ok.all(), f"{int((~ok).sum())} logits outside the BF16 rounding of the exact dot"
+E       AssertionError: 498 logits outside the BF16 rounding of the exact dot
+E       assert tensor(False, device='cuda:0')
+E        +  where tensor(False, device='cuda:0') = <built-in method all of Tensor object at 0x7a7fe3c6f750>()
+E        +    where <built-in method all of Tensor object at 0x7a7fe3c6f750> = tensor([[False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False,  True, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False,  True, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False,  True, False, False, False,  True, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False,  True, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False,  True, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         Fals...e, False, False, False, False, False, False, False,\n         False, False, False, False, False, False,  True, False, False, False,\n         False, False, False, False, False, False,  True, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False,  True, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False,  True,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False, False, False, False, False, False, False, False, False,\n         False, False]], device='cuda:0').all
+
+test/registered/jit/sm120/test_sm120_moe_kernels.py:249: AssertionError
+__________________________ test_router_gemv_logits[2] __________________________
+
+m = 2
+
+    @pytest.mark.parametrize("m", DECODE_M)
+    def test_router_gemv_logits(m):
+        """Router logits are the BF16 rounding of the FP32 dot product (as stock's BF16 router GEMM)."""
+        from sglang.kernels.ops.moe.router_gemv_topk10 import router_gemv_only
+    
+        x, w, lo, hi = _router_case(m, 600 + m)
+        logits = router_gemv_only(x, w).clone()
+        # Where an FP32 reorder could cross a BF16 rounding midpoint, either neighbour is correct.
+        ok = (logits == lo) | (logits == hi)
+>       assert ok.all(), f"{int((~ok).sum())} logits outside the BF16 rounding of the exact dot"
+E       AssertionError: 992 logits outside the BF16 rounding of the exact dot
+E       assert tensor(False, device='cuda:0')
+E        +  where tensor(False, device='cuda:0') = <built-in method all of Tensor object at 0x7a7fe27d77a0>()
+E        +    where <built-in method all of Tensor object at 0x7a7fe27d77a0> = tensor([[False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False]], device='cuda:0').all
+
+test/registered/jit/sm120/test_sm120_moe_kernels.py:249: AssertionError
+__________________________ test_router_gemv_logits[3] __________________________
+
+m = 3
+
+    @pytest.mark.parametrize("m", DECODE_M)
+    def test_router_gemv_logits(m):
+        """Router logits are the BF16 rounding of the FP32 dot product (as stock's BF16 router GEMM)."""
+        from sglang.kernels.ops.moe.router_gemv_topk10 import router_gemv_only
+    
+        x, w, lo, hi = _router_case(m, 600 + m)
+        logits = router_gemv_only(x, w).clone()
+        # Where an FP32 reorder could cross a BF16 rounding midpoint, either neighbour is correct.
+        ok = (logits == lo) | (logits == hi)
+>       assert ok.all(), f"{int((~ok).sum())} logits outside the BF16 rounding of the exact dot"
+E       AssertionError: 1484 logits outside the BF16 rounding of the exact dot
+E       assert tensor(False, device='cuda:0')
+E        +  where tensor(False, device='cuda:0') = <built-in method all of Tensor object at 0x7a7fe27d1d10>()
+E        +    where <built-in method all of Tensor object at 0x7a7fe27d1d10> = tensor([[False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False]], device='cuda:0').all
+
+test/registered/jit/sm120/test_sm120_moe_kernels.py:249: AssertionError
+__________________________ test_router_gemv_logits[4] __________________________
+
+m = 4
+
+    @pytest.mark.parametrize("m", DECODE_M)
+    def test_router_gemv_logits(m):
+        """Router logits are the BF16 rounding of the FP32 dot product (as stock's BF16 router GEMM)."""
+        from sglang.kernels.ops.moe.router_gemv_topk10 import router_gemv_only
+    
+        x, w, lo, hi = _router_case(m, 600 + m)
+        logits = router_gemv_only(x, w).clone()
+        # Where an FP32 reorder could cross a BF16 rounding midpoint, either neighbour is correct.
+        ok = (logits == lo) | (logits == hi)
+>       assert ok.all(), f"{int((~ok).sum())} logits outside the BF16 rounding of the exact dot"
+E       AssertionError: 1975 logits outside the BF16 rounding of the exact dot
+E       assert tensor(False, device='cuda:0')
+E        +  where tensor(False, device='cuda:0') = <built-in method all of Tensor object at 0x7a7fe27d0910>()
+E        +    where <built-in method all of Tensor object at 0x7a7fe27d0910> = tensor([[False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False]], device='cuda:0').all
+
+test/registered/jit/sm120/test_sm120_moe_kernels.py:249: AssertionError
+__________________________ test_router_gemv_logits[8] __________________________
+
+m = 8
+
+    @pytest.mark.parametrize("m", DECODE_M)
+    def test_router_gemv_logits(m):
+        """Router logits are the BF16 rounding of the FP32 dot product (as stock's BF16 router GEMM)."""
+        from sglang.kernels.ops.moe.router_gemv_topk10 import router_gemv_only
+    
+        x, w, lo, hi = _router_case(m, 600 + m)
+        logits = router_gemv_only(x, w).clone()
+        # Where an FP32 reorder could cross a BF16 rounding midpoint, either neighbour is correct.
+        ok = (logits == lo) | (logits == hi)
+>       assert ok.all(), f"{int((~ok).sum())} logits outside the BF16 rounding of the exact dot"
+E       AssertionError: 3960 logits outside the BF16 rounding of the exact dot
+E       assert tensor(False, device='cuda:0')
+E        +  where tensor(False, device='cuda:0') = <built-in method all of Tensor object at 0x7a7fe27d1720>()
+E        +    where <built-in method all of Tensor object at 0x7a7fe27d1720> = tensor([[False, False, False,  ..., False,  True, False],\n        [False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False],\n        ...,\n        [False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False, False, False],\n        [False, False, False,  ..., False,  True, False]], device='cuda:0').all
+
+test/registered/jit/sm120/test_sm120_moe_kernels.py:249: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/_pytest/config/__init__.py:1636
+  <repo>/.venv/lib/python3.12/site-packages/_pytest/config/__init__.py:1636: PytestConfigWarning: Unknown config option: asyncio_mode
+  
+    self._warn_or_fail_if_strict(f"Unknown config option: {key}\n")
+
+registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[1]
+  <repo>/.venv/lib/python3.12/site-packages/flashinfer/cute_dsl/availability.py:136: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+registered/jit/sm120/test_sm120_gdn_ple_kernels.py: 14 warnings
+  <repo>/.venv/lib/python3.12/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+registered/jit/sm120/test_sm120_gemv_kernels.py::test_mxfp8_gemv[1-2560-6144]
+  <repo>/test/registered/jit/sm120/sm120_kernel_utils.py:133: UserWarning: Specified kernel cache directory could not be created! This disables kernel caching. Specified directory is ~/.cache/torch/kernels. This warning will appear only once per process. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/cuda/jit_utils.cpp:1504.)
+    scale = torch.exp2(s.float() - 127.0).repeat_interleave(32, dim=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[False-False-dt_dtype0]
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[False-False-dt_dtype1]
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-False-dt_dtype0]
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-False-dt_dtype1]
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-True-dt_dtype0]
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_conv1d_gdn_decode[True-True-dt_dtype1]
+FAILED test/registered/jit/sm120/test_sm120_gdn_ple_kernels.py::test_fused_ple_post[8]
+FAILED test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[1]
+FAILED test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[2]
+FAILED test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[3]
+FAILED test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[4]
+FAILED test/registered/jit/sm120/test_sm120_moe_kernels.py::test_router_gemv_logits[8]
+=========== 12 failed, 404 passed, 17 warnings in 296.74s (0:04:56) ============

@@ -1,0 +1,8 @@
+3:# FR-Spec, FP8 KV, NVMe PLE reader, 262K context). Sets PYTHONPATH so the
+21:PLUGIN_DIR="$REPO/.ple-nvme"
+31:export PYTHONPATH="$REPO/python"
+32:export SGLANG_PLUGINS=ssd_stream PENNY_PLE_BACKEND=nvme
+<repo>/python/sglang/launch_server.py:63: UserWarning: 'python -m sglang.launch_server' is still supported, but 'sglang serve' is the recommended entrypoint.
+  Example: sglang serve --model-path <model> [options]
+  warnings.warn(
+PENNY_PLE_BACKEND=nvme, but the ssd_stream NVMe PLE reader plugin was not loaded (no importable 'ssd_stream' entry point in group sglang.srt.plugins, or SGLANG_PLUGINS excludes it). Without it the 47.68 GiB PLE table would be loaded onto the GPU. Fix: run 'PYTHON=<repo>/.venv/bin/python bash tools/ple_nvme/install.sh' once, then put '<repo>/.ple-nvme' FIRST on PYTHONPATH (before tools/ple_nvme/ssd_stream/src, which has no compiled _io module), or launch with scripts/pennyroyal/launch_sm120.sh.

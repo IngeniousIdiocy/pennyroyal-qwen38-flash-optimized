@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 189, in _run_module_as_main
+  File "<frozen runpy>", line 112, in _get_module_details
+  File "<repo>/python/sglang/__init__.py", line 10, in <module>
+    from sglang.srt.environ import (
+  File "<repo>/python/sglang/srt/environ.py", line 1962, in <module>
+    _reject_renamed_switches()
+  File "<repo>/python/sglang/srt/environ.py", line 1955, in _reject_renamed_switches
+    raise RuntimeError(
+RuntimeError: Renamed SM120 switches are set; their old parsing differed, so they are not forwarded. Rename them (see SM120-SWITCHES.md): SGLANG_SSD_STREAM_GRAPH_OVERLAP -> SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP
