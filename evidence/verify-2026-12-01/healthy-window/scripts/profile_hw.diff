@@ -1,0 +1,17 @@
+--- <scripts>/profile.sh	2026-12-01 18:26:23.316452179 -0500
++++ <scripts>/profile_hw.sh	2026-12-01 21:54:36.745739164 -0500
+@@ -4,12 +4,12 @@
+ D=$RES/profile_$1; rm -rf $D; mkdir -p $D
+ # warm request so the capture holds steady decode only
+ curl -s $BASE/generate -H 'Content-Type: application/json' -d '{"text":"def fib(n):","sampling_params":{"max_new_tokens":64,"temperature":0}}' > /dev/null
+-curl -s $BASE/start_profile -H 'Content-Type: application/json' -d "{\"output_dir\":\"$D\",\"num_steps\":40,\"activities\":[\"CPU\",\"GPU\"],\"profile_prefix\":\"$1\"}" &
++curl -s $BASE/start_profile -H 'Content-Type: application/json' -d "{\"output_dir\":\"$D\",\"num_steps\":${2:-40},\"activities\":[\"GPU\"],\"profile_prefix\":\"$1\"}" &
+ SP=$!
+ sleep 2
+ curl -s $BASE/v1/chat/completions -H 'Content-Type: application/json' \
+   -d '{"model":"Qwen3.8-Flash-Next-PennyRoyal","messages":[{"role":"user","content":"Write a complete Python module implementing a thread-safe LRU cache with TTL expiry."}],"max_tokens":1200,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}' > $D/gen.json
+ wait $SP
+-sleep 15
++for i in $(seq 1 24); do a=$(du -sb $D | cut -f1); sleep 5; b=$(du -sb $D | cut -f1); [[ $a == $b && $b -gt 100000 ]] && break; done
+ ls -la $D | head
+ $REPO/.venv/bin/python $S/kernel_table.py $D > $RES/kernels_$1.txt 2>&1; head -120 $RES/kernels_$1.txt

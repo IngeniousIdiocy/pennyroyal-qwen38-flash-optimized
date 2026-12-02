@@ -1,0 +1,20 @@
+[2026-12-01 21:08:14] Load weight begin. avail mem=92.77 GB
+[2026-12-01 21:10:51] Load weight end. elapsed=156.38 s, type=Qwen4ExpForConditionalGeneration, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=22.27 GB, mem usage=70.50 GB.
+[2026-12-01 21:10:51] Load weight begin. avail mem=22.23 GB
+[2026-12-01 21:13:11] Load weight end. elapsed=139.70 s, type=Qwen4ExpForCausalLMMTP, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=15.11 GB, mem usage=7.11 GB.
+[2026-12-01 21:13:12] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 900480, K size: 5.15 GB, V size: 5.15 GB
+[2026-12-01 21:13:12] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 900480, K size: 0.43 GB, V size: 0.43 GB
+[2026-12-01 21:13:13] SSD Stream RAM table: deferred load begin (47.68 GiB, hugepage=True) [MemAvail=57.01GiB Anon=4.25GiB AnonHuge=0.00GiB Cached=51.86GiB VmHWM=7.34GiB]
+[2026-12-01 21:13:36] SSD Stream RAM table: loaded 47.68 GiB in 23.09s (2.22 GB/s) [MemAvail=9.28GiB Anon=51.91GiB AnonHuge=47.68GiB Cached=4.05GiB VmHWM=50.43GiB]
+[2026-12-01 21:13:42] max_total_num_tokens=900480, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=4, context_len=262144, available_gpu_mem=3.49 GB
+[2026-12-01 21:13:52] The server is fired up and ready to roll!
+[2026-12-01 22:33:30] Load weight begin. avail mem=92.77 GB
+[2026-12-01 22:36:09] Load weight end. elapsed=159.15 s, type=Qwen4ExpForConditionalGeneration, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=22.23 GB, mem usage=70.54 GB.
+[2026-12-01 22:36:10] Load weight begin. avail mem=22.19 GB
+[2026-12-01 22:38:25] Load weight end. elapsed=134.92 s, type=Qwen4ExpForCausalLMMTP, quant=modelopt_fp4, quant_algo=NVFP4, avail mem=15.10 GB, mem usage=7.09 GB.
+[2026-12-01 22:38:25] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 899200, K size: 5.15 GB, V size: 5.15 GB
+[2026-12-01 22:38:25] KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 899200, K size: 0.43 GB, V size: 0.43 GB
+[2026-12-01 22:38:27] SSD Stream RAM table: deferred load begin (47.68 GiB, hugepage=True) [MemAvail=57.04GiB Anon=4.23GiB AnonHuge=0.00GiB Cached=57.06GiB VmHWM=7.34GiB]
+[2026-12-01 22:38:55] SSD Stream RAM table: loaded 47.68 GiB in 28.53s (1.79 GB/s) [MemAvail=9.34GiB Anon=51.88GiB AnonHuge=43.31GiB Cached=8.70GiB VmHWM=50.46GiB]
+[2026-12-01 22:39:01] max_total_num_tokens=899200, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=4, context_len=262144, available_gpu_mem=3.47 GB
+[2026-12-01 22:39:11] The server is fired up and ready to roll!

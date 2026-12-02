@@ -1,0 +1,668 @@
+{
+ "tool": "scripts/pennyroyal/bench_decode.py",
+ "timestamp": "2026-12-02T03:47:22Z",
+ "suite": "longctx",
+ "sampling": "greedy",
+ "sampling_params": {
+  "temperature": 0.0
+ },
+ "model": "Qwen3.8-Flash-Next-PennyRoyal",
+ "args": {
+  "base_url": "http://127.0.0.1:8001",
+  "model": null,
+  "suite": "longctx",
+  "sampling": "greedy",
+  "runs": 3,
+  "kinds": "code,reasoning,prose",
+  "max_tokens": 1500,
+  "context_tokens": 99000,
+  "needles": 10,
+  "seeds": "11,23",
+  "longctx_max_tokens": 1024,
+  "mm_max_tokens": 1024,
+  "no_warmup": false
+ },
+ "environment": {
+  "server_info": {
+   "version": "0.5.19.dev490+gfb1216c6c",
+   "model_path": "<overlay>",
+   "served_model_name": "Qwen3.8-Flash-Next-PennyRoyal",
+   "speculative_algorithm": "EAGLE",
+   "speculative_num_steps": 3,
+   "speculative_num_draft_tokens": 4,
+   "context_length": 262144,
+   "mem_fraction_static": 0.981,
+   "kv_cache_dtype": "fp8_e4m3",
+   "max_total_num_tokens": 899200,
+   "moe_runner_backend": "marlin",
+   "speculative_moe_runner_backend": "flashinfer_cutlass"
+  },
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 621.14, 600.00 W, 3090 MHz"
+ },
+ "data": {
+  "target_tokens": 99000,
+  "corpus_root": "<repo>",
+  "haystacks": [
+   {
+    "seed": 11,
+    "files": 22,
+    "needles": [
+     {
+      "depth": 0.05,
+      "code": "OBSIDIAN-RAVEN-8629",
+      "label": "vault A67"
+     },
+     {
+      "depth": 0.15,
+      "code": "QUARRY-SEXTANT-4111",
+      "label": "vault B33"
+     },
+     {
+      "depth": 0.25,
+      "code": "QUARRY-PERIDOT-4050",
+      "label": "vault C22"
+     },
+     {
+      "depth": 0.35,
+      "code": "OBSIDIAN-JUNIPER-3323",
+      "label": "vault D21"
+     },
+     {
+      "depth": 0.45,
+      "code": "RAVEN-BASALT-7490",
+      "label": "vault E67"
+     },
+     {
+      "depth": 0.55,
+      "code": "FJORD-AMBER-9656",
+      "label": "vault F18"
+     },
+     {
+      "depth": 0.65,
+      "code": "BASALT-BASALT-4116",
+      "label": "vault G40"
+     },
+     {
+      "depth": 0.75,
+      "code": "AMBER-OBSIDIAN-6345",
+      "label": "vault H66"
+     },
+     {
+      "depth": 0.85,
+      "code": "SEXTANT-GRANITE-9505",
+      "label": "vault I39"
+     },
+     {
+      "depth": 0.95,
+      "code": "JUNIPER-PERIDOT-1075",
+      "label": "vault J94"
+     }
+    ],
+    "cold_prefill": {
+     "prompt_tokens": 99071,
+     "cached_tokens": 0,
+     "completion_tokens": 1,
+     "ttft_s": 7.9671,
+     "gen_s": null,
+     "tok_s": null,
+     "finish_reason": "length",
+     "prefill_tok_s": 12435.0
+    },
+    "needle_results": [
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 13,
+      "ttft_s": 0.439,
+      "gen_s": 0.0319,
+      "tok_s": 376.16,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.25,
+      "ms_per_round": 7.975,
+      "depth": 0.05,
+      "expected": "OBSIDIAN-RAVEN-8629",
+      "passed": true,
+      "answer": "OBSIDIAN-RAVEN-8629"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 12,
+      "ttft_s": 0.3555,
+      "gen_s": 0.0312,
+      "tok_s": 352.47,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.0,
+      "ms_per_round": 7.802,
+      "depth": 0.15,
+      "expected": "QUARRY-SEXTANT-4111",
+      "passed": true,
+      "answer": "QUARRY-SEXTANT-4111"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 12,
+      "ttft_s": 0.3519,
+      "gen_s": 0.0316,
+      "tok_s": 348.03,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.0,
+      "ms_per_round": 7.902,
+      "depth": 0.25,
+      "expected": "QUARRY-PERIDOT-4050",
+      "passed": true,
+      "answer": "QUARRY-PERIDOT-4050"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 14,
+      "ttft_s": 0.3543,
+      "gen_s": 0.0312,
+      "tok_s": 416.93,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.5,
+      "ms_per_round": 7.795,
+      "depth": 0.35,
+      "expected": "OBSIDIAN-JUNIPER-3323",
+      "passed": true,
+      "answer": "OBSIDIAN-JUNIPER-3323"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 11,
+      "ttft_s": 0.2877,
+      "gen_s": 0.0233,
+      "tok_s": 429.02,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 3.667,
+      "ms_per_round": 7.77,
+      "depth": 0.45,
+      "expected": "RAVEN-BASALT-7490",
+      "passed": true,
+      "answer": "RAVEN-BASALT-7490"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 12,
+      "ttft_s": 0.3486,
+      "gen_s": 0.0315,
+      "tok_s": 349.1,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.0,
+      "ms_per_round": 7.877,
+      "depth": 0.55,
+      "expected": "FJORD-AMBER-9656",
+      "passed": true,
+      "answer": "FJORD-AMBER-9656"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 11,
+      "ttft_s": 0.2302,
+      "gen_s": 0.0233,
+      "tok_s": 429.49,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 3.667,
+      "ms_per_round": 7.761,
+      "depth": 0.65,
+      "expected": "BASALT-BASALT-4116",
+      "passed": true,
+      "answer": "BASALT-BASALT-4116"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 12,
+      "ttft_s": 0.3789,
+      "gen_s": 0.0232,
+      "tok_s": 473.29,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 4.0,
+      "ms_per_round": 7.747,
+      "depth": 0.75,
+      "expected": "AMBER-OBSIDIAN-6345",
+      "passed": true,
+      "answer": "AMBER-OBSIDIAN-6345"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 13,
+      "ttft_s": 0.3544,
+      "gen_s": 0.0229,
+      "tok_s": 523.65,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 4.333,
+      "ms_per_round": 7.639,
+      "depth": 0.85,
+      "expected": "SEXTANT-GRANITE-9505",
+      "passed": true,
+      "answer": "SEXTANT-GRANITE-9505"
+     },
+     {
+      "prompt_tokens": 99083,
+      "cached_tokens": 99008,
+      "completion_tokens": 14,
+      "ttft_s": 0.3547,
+      "gen_s": 0.0314,
+      "tok_s": 413.85,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.5,
+      "ms_per_round": 7.853,
+      "depth": 0.95,
+      "expected": "JUNIPER-PERIDOT-1075",
+      "passed": true,
+      "answer": "JUNIPER-PERIDOT-1075"
+     }
+    ],
+    "recall": "10/10",
+    "code_decode": {
+     "request": {
+      "endpoint": "/generate",
+      "sampling": {
+       "temperature": 0.0
+      },
+      "enable_thinking": false,
+      "max_tokens": 1024
+     },
+     "runs": [
+      {
+       "prompt_tokens": 99096,
+       "cached_tokens": 99008,
+       "completion_tokens": 1024,
+       "ttft_s": 0.353,
+       "gen_s": 2.772,
+       "tok_s": 369.05,
+       "finish_reason": "length",
+       "verify_rounds": 324,
+       "accept": 3.16,
+       "ms_per_round": 8.556,
+       "rep": 0
+      },
+      {
+       "prompt_tokens": 99096,
+       "cached_tokens": 99072,
+       "completion_tokens": 1024,
+       "ttft_s": 0.6692,
+       "gen_s": 2.8605,
+       "tok_s": 357.63,
+       "finish_reason": "length",
+       "verify_rounds": 333,
+       "accept": 3.075,
+       "ms_per_round": 8.59,
+       "rep": 1
+      },
+      {
+       "prompt_tokens": 99096,
+       "cached_tokens": 99072,
+       "completion_tokens": 1024,
+       "ttft_s": 0.2224,
+       "gen_s": 2.8107,
+       "tok_s": 363.96,
+       "finish_reason": "length",
+       "verify_rounds": 326,
+       "accept": 3.141,
+       "ms_per_round": 8.622,
+       "rep": 2
+      }
+     ],
+     "note": "run 1 prefills the new suffix; summary uses runs 2..n (cached prefix)",
+     "summary": {
+      "tok_s": {
+       "median": 360.795,
+       "min": 357.63,
+       "max": 363.96,
+       "n": 2
+      },
+      "ms_per_round": {
+       "median": 8.606,
+       "min": 8.59,
+       "max": 8.622,
+       "n": 2
+      },
+      "accept": {
+       "median": 3.108,
+       "min": 3.075,
+       "max": 3.141,
+       "n": 2
+      },
+      "completion_tokens": {
+       "median": 1024.0,
+       "min": 1024,
+       "max": 1024,
+       "n": 2
+      },
+      "finish_reasons": [
+       "length"
+      ]
+     }
+    },
+    "prose_decode": {
+     "request": {
+      "endpoint": "/generate",
+      "sampling": {
+       "temperature": 0.0
+      },
+      "enable_thinking": false,
+      "max_tokens": 1024
+     },
+     "runs": [
+      {
+       "prompt_tokens": 99098,
+       "cached_tokens": 99008,
+       "completion_tokens": 1024,
+       "ttft_s": 0.3285,
+       "gen_s": 3.8357,
+       "tok_s": 266.7,
+       "finish_reason": "length",
+       "verify_rounds": 456,
+       "accept": 2.246,
+       "ms_per_round": 8.412,
+       "rep": 0
+      },
+      {
+       "prompt_tokens": 99098,
+       "cached_tokens": 99072,
+       "completion_tokens": 1024,
+       "ttft_s": 0.4636,
+       "gen_s": 3.9935,
+       "tok_s": 256.17,
+       "finish_reason": "length",
+       "verify_rounds": 473,
+       "accept": 2.165,
+       "ms_per_round": 8.443,
+       "rep": 1
+      },
+      {
+       "prompt_tokens": 99098,
+       "cached_tokens": 99072,
+       "completion_tokens": 1024,
+       "ttft_s": 0.3461,
+       "gen_s": 3.9548,
+       "tok_s": 258.67,
+       "finish_reason": "length",
+       "verify_rounds": 469,
+       "accept": 2.183,
+       "ms_per_round": 8.432,
+       "rep": 2
+      }
+     ],
+     "note": "run 1 prefills the new suffix; summary uses runs 2..n (cached prefix)",
+     "summary": {
+      "tok_s": {
+       "median": 257.42,
+       "min": 256.17,
+       "max": 258.67,
+       "n": 2
+      },
+      "ms_per_round": {
+       "median": 8.438,
+       "min": 8.432,
+       "max": 8.443,
+       "n": 2
+      },
+      "accept": {
+       "median": 2.174,
+       "min": 2.165,
+       "max": 2.183,
+       "n": 2
+      },
+      "completion_tokens": {
+       "median": 1024.0,
+       "min": 1024,
+       "max": 1024,
+       "n": 2
+      },
+      "finish_reasons": [
+       "length"
+      ]
+     }
+    }
+   },
+   {
+    "seed": 23,
+    "files": 29,
+    "needles": [
+     {
+      "depth": 0.05,
+      "code": "JUNIPER-CINDER-1279",
+      "label": "vault A85"
+     },
+     {
+      "depth": 0.15,
+      "code": "JUNIPER-NEBULA-7212",
+      "label": "vault B77"
+     },
+     {
+      "depth": 0.25,
+      "code": "LUMEN-EMBER-4145",
+      "label": "vault C44"
+     },
+     {
+      "depth": 0.35,
+      "code": "OBSIDIAN-AMBER-4621",
+      "label": "vault D89"
+     },
+     {
+      "depth": 0.45,
+      "code": "OBSIDIAN-AMBER-2735",
+      "label": "vault E20"
+     },
+     {
+      "depth": 0.55,
+      "code": "PERIDOT-NEBULA-1320",
+      "label": "vault F75"
+     },
+     {
+      "depth": 0.65,
+      "code": "NEBULA-LUMEN-1942",
+      "label": "vault G36"
+     },
+     {
+      "depth": 0.75,
+      "code": "BASALT-SEXTANT-7047",
+      "label": "vault H94"
+     },
+     {
+      "depth": 0.85,
+      "code": "FJORD-GRANITE-6943",
+      "label": "vault I82"
+     },
+     {
+      "depth": 0.95,
+      "code": "LUMEN-SEXTANT-5608",
+      "label": "vault J94"
+     }
+    ],
+    "cold_prefill": {
+     "prompt_tokens": 98869,
+     "cached_tokens": 0,
+     "completion_tokens": 1,
+     "ttft_s": 7.5484,
+     "gen_s": null,
+     "tok_s": null,
+     "finish_reason": "length",
+     "prefill_tok_s": 13098.0
+    },
+    "needle_results": [
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 12,
+      "ttft_s": 0.2354,
+      "gen_s": 0.0224,
+      "tok_s": 492.01,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 4.0,
+      "ms_per_round": 7.452,
+      "depth": 0.05,
+      "expected": "JUNIPER-CINDER-1279",
+      "passed": true,
+      "answer": "JUNIPER-CINDER-1279"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 14,
+      "ttft_s": 0.2313,
+      "gen_s": 0.0313,
+      "tok_s": 414.85,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.5,
+      "ms_per_round": 7.834,
+      "depth": 0.15,
+      "expected": "JUNIPER-NEBULA-7212",
+      "passed": true,
+      "answer": "JUNIPER-NEBULA-7212"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 11,
+      "ttft_s": 0.2293,
+      "gen_s": 0.0231,
+      "tok_s": 432.49,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 3.667,
+      "ms_per_round": 7.707,
+      "depth": 0.25,
+      "expected": "LUMEN-EMBER-4145",
+      "passed": true,
+      "answer": "LUMEN-EMBER-4145"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 13,
+      "ttft_s": 0.2295,
+      "gen_s": 0.0226,
+      "tok_s": 531.56,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 4.333,
+      "ms_per_round": 7.525,
+      "depth": 0.35,
+      "expected": "OBSIDIAN-AMBER-4621",
+      "passed": true,
+      "answer": "OBSIDIAN-AMBER-4621"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 13,
+      "ttft_s": 0.3592,
+      "gen_s": 0.0226,
+      "tok_s": 531.76,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 4.333,
+      "ms_per_round": 7.522,
+      "depth": 0.45,
+      "expected": "OBSIDIAN-AMBER-2735",
+      "passed": true,
+      "answer": "OBSIDIAN-AMBER-2735"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 13,
+      "ttft_s": 0.3048,
+      "gen_s": 0.0315,
+      "tok_s": 381.15,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.25,
+      "ms_per_round": 7.871,
+      "depth": 0.55,
+      "expected": "PERIDOT-NEBULA-1320",
+      "passed": true,
+      "answer": "PERIDOT-NEBULA-1320"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 12,
+      "ttft_s": 0.2307,
+      "gen_s": 0.0314,
+      "tok_s": 350.1,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.0,
+      "ms_per_round": 7.855,
+      "depth": 0.65,
+      "expected": "NEBULA-LUMEN-1942",
+      "passed": true,
+      "answer": "NEBULA-LUMEN-1942"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 12,
+      "ttft_s": 0.2305,
+      "gen_s": 0.0232,
+      "tok_s": 474.43,
+      "finish_reason": "stop",
+      "verify_rounds": 3,
+      "accept": 4.0,
+      "ms_per_round": 7.729,
+      "depth": 0.75,
+      "expected": "BASALT-SEXTANT-7047",
+      "passed": true,
+      "answer": "BASALT-SEXTANT-7047"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 13,
+      "ttft_s": 0.2367,
+      "gen_s": 0.0311,
+      "tok_s": 386.37,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.25,
+      "ms_per_round": 7.765,
+      "depth": 0.85,
+      "expected": "FJORD-GRANITE-6943",
+      "passed": true,
+      "answer": "FJORD-GRANITE-6943"
+     },
+     {
+      "prompt_tokens": 98881,
+      "cached_tokens": 98816,
+      "completion_tokens": 13,
+      "ttft_s": 0.2354,
+      "gen_s": 0.0314,
+      "tok_s": 382.24,
+      "finish_reason": "stop",
+      "verify_rounds": 4,
+      "accept": 3.25,
+      "ms_per_round": 7.848,
+      "depth": 0.95,
+      "expected": "LUMEN-SEXTANT-5608",
+      "passed": true,
+      "answer": "LUMEN-SEXTANT-5608"
+     }
+    ],
+    "recall": "10/10"
+   }
+  ]
+ }
+}

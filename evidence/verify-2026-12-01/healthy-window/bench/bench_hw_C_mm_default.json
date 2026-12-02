@@ -1,0 +1,198 @@
+{
+ "tool": "scripts/pennyroyal/bench_decode.py",
+ "timestamp": "2026-12-02T03:20:52Z",
+ "suite": "mm",
+ "sampling": "default",
+ "sampling_params": null,
+ "model": "Qwen3.8-Flash-Next-PennyRoyal",
+ "args": {
+  "base_url": "http://127.0.0.1:8002",
+  "model": null,
+  "suite": "mm",
+  "sampling": "default",
+  "runs": 3,
+  "kinds": "code,reasoning,prose",
+  "max_tokens": 1500,
+  "context_tokens": 99000,
+  "needles": 10,
+  "seeds": "11,23",
+  "longctx_max_tokens": 1024,
+  "mm_max_tokens": 1024,
+  "no_warmup": false
+ },
+ "environment": {
+  "server_info": {
+   "version": "0.5.19.dev490+gfb1216c6c",
+   "model_path": "<overlay>",
+   "served_model_name": "Qwen3.8-Flash-Next-PennyRoyal",
+   "speculative_algorithm": "EAGLE",
+   "speculative_num_steps": 3,
+   "speculative_num_draft_tokens": 4,
+   "context_length": 262144,
+   "mem_fraction_static": 0.981,
+   "kv_cache_dtype": "fp8_e4m3",
+   "max_total_num_tokens": 219328,
+   "moe_runner_backend": "marlin",
+   "speculative_moe_runner_backend": "flashinfer_cutlass"
+  },
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 621.14, 600.00 W, 3090 MHz"
+ },
+ "data": {
+  "images": [
+   "512x320 level map PNG",
+   "512x384 first-person view PNG with HUD"
+  ],
+  "prompts": [
+   "These are two screenshots from a small browser raycaster game: the first is the level map, the second is the player's view with the HUD along the bottom. Describe the map and the HUD layout in detail, then list every rendering or usability problem you can see.",
+   "Now propose five concrete rendering and UX improvements, each with a TypeScript/WebGL implementation plan."
+  ],
+  "request": {
+   "endpoint": "/v1/chat/completions",
+   "max_tokens": 1024
+  },
+  "rows": {
+   "turn1_cold": [
+    {
+     "prompt_tokens": 420,
+     "cached_tokens": 0,
+     "completion_tokens": 1024,
+     "ttft_s": 0.5749,
+     "gen_s": 6.4895,
+     "tok_s": 157.64,
+     "finish_reason": "length",
+     "verify_rounds": 509,
+     "accept": 2.012,
+     "ms_per_round": 12.75,
+     "rep": 0
+    },
+    {
+     "prompt_tokens": 420,
+     "cached_tokens": 0,
+     "completion_tokens": 1024,
+     "ttft_s": 0.1418,
+     "gen_s": 6.6072,
+     "tok_s": 154.83,
+     "finish_reason": "length",
+     "verify_rounds": 474,
+     "accept": 2.16,
+     "ms_per_round": 13.939,
+     "rep": 1
+    },
+    {
+     "prompt_tokens": 420,
+     "cached_tokens": 0,
+     "completion_tokens": 1024,
+     "ttft_s": 0.1434,
+     "gen_s": 6.1049,
+     "tok_s": 167.57,
+     "finish_reason": "length",
+     "verify_rounds": 477,
+     "accept": 2.147,
+     "ms_per_round": 12.799,
+     "rep": 2
+    }
+   ],
+   "turn2_cached": [
+    {
+     "prompt_tokens": 1476,
+     "cached_tokens": 384,
+     "completion_tokens": 1024,
+     "ttft_s": 1.1204,
+     "gen_s": 7.2799,
+     "tok_s": 140.52,
+     "finish_reason": "length",
+     "verify_rounds": 505,
+     "accept": 2.028,
+     "ms_per_round": 14.416,
+     "rep": 0
+    },
+    {
+     "prompt_tokens": 1474,
+     "cached_tokens": 384,
+     "completion_tokens": 1024,
+     "ttft_s": 0.3612,
+     "gen_s": 6.7369,
+     "tok_s": 151.85,
+     "finish_reason": "length",
+     "verify_rounds": 487,
+     "accept": 2.103,
+     "ms_per_round": 13.833,
+     "rep": 1
+    },
+    {
+     "prompt_tokens": 1474,
+     "cached_tokens": 384,
+     "completion_tokens": 1024,
+     "ttft_s": 0.3533,
+     "gen_s": 6.4603,
+     "tok_s": 158.35,
+     "finish_reason": "length",
+     "verify_rounds": 435,
+     "accept": 2.354,
+     "ms_per_round": 14.851,
+     "rep": 2
+    }
+   ]
+  },
+  "results": {
+   "turn1_cold": {
+    "tok_s": {
+     "median": 157.64,
+     "min": 154.83,
+     "max": 167.57,
+     "n": 3
+    },
+    "ms_per_round": {
+     "median": 12.799,
+     "min": 12.75,
+     "max": 13.939,
+     "n": 3
+    },
+    "accept": {
+     "median": 2.147,
+     "min": 2.012,
+     "max": 2.16,
+     "n": 3
+    },
+    "completion_tokens": {
+     "median": 1024,
+     "min": 1024,
+     "max": 1024,
+     "n": 3
+    },
+    "finish_reasons": [
+     "length"
+    ]
+   },
+   "turn2_cached": {
+    "tok_s": {
+     "median": 151.85,
+     "min": 140.52,
+     "max": 158.35,
+     "n": 3
+    },
+    "ms_per_round": {
+     "median": 14.416,
+     "min": 13.833,
+     "max": 14.851,
+     "n": 3
+    },
+    "accept": {
+     "median": 2.103,
+     "min": 2.028,
+     "max": 2.354,
+     "n": 3
+    },
+    "completion_tokens": {
+     "median": 1024,
+     "min": 1024,
+     "max": 1024,
+     "n": 3
+    },
+    "finish_reasons": [
+     "length"
+    ]
+   }
+  }
+ }
+}

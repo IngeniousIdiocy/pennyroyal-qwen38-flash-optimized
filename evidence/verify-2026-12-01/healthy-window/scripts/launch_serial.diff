@@ -1,0 +1,23 @@
+--- <repo>/scripts/pennyroyal/launch_sm120.sh	2026-12-01 18:18:04.128485437 -0500
++++ <scripts>/launch_serial.sh	2026-12-01 21:34:40.891890414 -0500
+@@ -11,7 +11,7 @@
+ #   SGLANG_SSD_STREAM_RAM_TABLE (1 / 0 / auto, default auto).
+ set -euo pipefail
+ 
+-REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
++REPO=<repo>
+ : "${MODEL_DIR:?Set MODEL_DIR to the NVMe-prepared checkpoint overlay}"
+ HOST="${HOST:-127.0.0.1}"
+ PORT="${PORT:-8001}"
+@@ -82,11 +82,5 @@
+   --tool-call-parser qwen3_coder \
+   --enable-cache-report \
+   --default-chat-template-kwargs '{"enable_thinking":true,"preserve_thinking":true,"reasoning_effort":"medium"}' \
+-  --speculative-algorithm NEXTN \
+-  --speculative-num-steps 3 \
+-  --speculative-eagle-topk 1 \
+-  --speculative-num-draft-tokens 4 \
+-  --speculative-token-map "$REPO/configs/pennyroyal/frspec/flash-next-64k.pt" \
+   --moe-runner-backend marlin \
+-  --speculative-moe-runner-backend flashinfer_cutlass \
+   "$@"

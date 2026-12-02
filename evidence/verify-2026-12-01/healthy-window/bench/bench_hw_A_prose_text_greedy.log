@@ -1,0 +1,12 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+{"prompt_tokens": 64, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.2071, "gen_s": 7.236, "tok_s": 207.16, "finish_reason": "length", "kind": "prose", "prompt_idx": 0, "rep": 0}
+{"prompt_tokens": 64, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.2703, "gen_s": 7.291, "tok_s": 205.6, "finish_reason": "length", "kind": "prose", "prompt_idx": 0, "rep": 1}
+{"prompt_tokens": 64, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.221, "gen_s": 7.2598, "tok_s": 206.48, "finish_reason": "length", "kind": "prose", "prompt_idx": 0, "rep": 2}
+{"prompt_tokens": 56, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.149, "gen_s": 7.2608, "tok_s": 206.45, "finish_reason": "length", "kind": "prose", "prompt_idx": 1, "rep": 0}
+{"prompt_tokens": 56, "cached_tokens": 0, "completion_tokens": 1377, "ttft_s": 0.1033, "gen_s": 6.6537, "tok_s": 206.8, "finish_reason": "stop", "kind": "prose", "prompt_idx": 1, "rep": 1}
+{"prompt_tokens": 56, "cached_tokens": 0, "completion_tokens": 1420, "ttft_s": 0.3429, "gen_s": 6.8743, "tok_s": 206.42, "finish_reason": "stop", "kind": "prose", "prompt_idx": 1, "rep": 2}
+{"prompt_tokens": 57, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.3185, "gen_s": 7.2533, "tok_s": 206.66, "finish_reason": "length", "kind": "prose", "prompt_idx": 2, "rep": 0}
+{"prompt_tokens": 57, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.1877, "gen_s": 7.2718, "tok_s": 206.14, "finish_reason": "length", "kind": "prose", "prompt_idx": 2, "rep": 1}
+{"prompt_tokens": 57, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.1023, "gen_s": 7.2711, "tok_s": 206.16, "finish_reason": "length", "kind": "prose", "prompt_idx": 2, "rep": 2}
+prose: {"tok_s": {"median": 206.45, "min": 205.6, "max": 207.16, "n": 9}, "ms_per_round": null, "accept": null, "completion_tokens": {"median": 1500, "min": 1377, "max": 1500, "n": 9}, "finish_reasons": ["length", "stop"]}
+wrote <results>/bench_hw_A_prose_text_greedy.json

@@ -1,0 +1,14 @@
+--- <scripts>/srv.sh	2026-12-01 18:31:17.968424626 -0500
++++ <scripts>/srv_hw.sh	2026-12-01 21:34:40.891890414 -0500
+@@ -7,9 +7,9 @@
+ KV=(); while [[ $# -gt 0 && $1 != -- ]]; do KV+=("$1"); shift; done; [[ ${1:-} == -- ]] && shift
+ EXTRA="$*"
+ sudo -n systemctl reset-failed verify-srv verify-mon 2>/dev/null
+-sudo -n systemd-run --unit=verify-srv --collect --uid=<user> --gid=<user> -p MemoryAccounting=yes \
++sudo -n systemd-run --unit=verify-srv --collect --uid=<user> --gid=<user> -p MemoryAccounting=yes ${SRVPROPS:-} \
+   -p WorkingDirectory=$REPO -E HOME=<home> -E USER=<user> -E PATH="$PATH" \
+-  /bin/bash -c "{ echo ulimit_l=\$(ulimit -l); echo LAUNCH_T0=\$(date +%s); } > $L/server_$LABEL.log; env ${KV[*]} MODEL_DIR=$OVL SOURCE_MODEL_DIR=$SRC PORT=$PORT bash scripts/pennyroyal/launch_sm120.sh $EXTRA >> $L/server_$LABEL.log 2>&1" \
++  /bin/bash -c "{ echo ulimit_l=\$(ulimit -l); echo LAUNCH_T0=\$(date +%s); } > $L/server_$LABEL.log; env ${KV[*]} MODEL_DIR=$OVL SOURCE_MODEL_DIR=$SRC PORT=$PORT bash ${LAUNCHER:-scripts/pennyroyal/launch_sm120.sh} $EXTRA >> $L/server_$LABEL.log 2>&1" \
+   > /dev/null 2>&1
+ sleep 1
+ sudo -n systemd-run --unit=verify-mon --collect /bin/bash $S/monitor.sh verify-srv $L/mon_$LABEL.csv >/dev/null 2>&1

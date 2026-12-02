@@ -1,0 +1,12 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+{"prompt_tokens": 68, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.097, "gen_s": 7.4945, "tok_s": 200.01, "finish_reason": "length", "kind": "code", "prompt_idx": 0, "rep": 0}
+{"prompt_tokens": 68, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.1013, "gen_s": 7.5154, "tok_s": 199.46, "finish_reason": "length", "kind": "code", "prompt_idx": 0, "rep": 1}
+{"prompt_tokens": 68, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.3019, "gen_s": 7.4978, "tok_s": 199.93, "finish_reason": "length", "kind": "code", "prompt_idx": 0, "rep": 2}
+{"prompt_tokens": 65, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.2105, "gen_s": 7.5186, "tok_s": 199.37, "finish_reason": "length", "kind": "code", "prompt_idx": 1, "rep": 0}
+{"prompt_tokens": 65, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.2731, "gen_s": 7.5227, "tok_s": 199.26, "finish_reason": "length", "kind": "code", "prompt_idx": 1, "rep": 1}
+{"prompt_tokens": 65, "cached_tokens": 0, "completion_tokens": 1500, "ttft_s": 0.2042, "gen_s": 7.5426, "tok_s": 198.74, "finish_reason": "length", "kind": "code", "prompt_idx": 1, "rep": 2}
+{"prompt_tokens": 58, "cached_tokens": 0, "completion_tokens": 1333, "ttft_s": 0.3556, "gen_s": 6.6647, "tok_s": 199.86, "finish_reason": "stop", "kind": "code", "prompt_idx": 2, "rep": 0}
+{"prompt_tokens": 58, "cached_tokens": 0, "completion_tokens": 1237, "ttft_s": 0.1114, "gen_s": 6.2323, "tok_s": 198.32, "finish_reason": "stop", "kind": "code", "prompt_idx": 2, "rep": 1}
+{"prompt_tokens": 58, "cached_tokens": 0, "completion_tokens": 1312, "ttft_s": 0.1295, "gen_s": 6.5396, "tok_s": 200.47, "finish_reason": "stop", "kind": "code", "prompt_idx": 2, "rep": 2}
+code: {"tok_s": {"median": 199.46, "min": 198.32, "max": 200.47, "n": 9}, "ms_per_round": null, "accept": null, "completion_tokens": {"median": 1500, "min": 1237, "max": 1500, "n": 9}, "finish_reasons": ["length", "stop"]}
+wrote <results>/bench_hw_B_code_text_greedy.json
