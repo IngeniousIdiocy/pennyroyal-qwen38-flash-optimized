@@ -1,0 +1,232 @@
+{
+ "tool": "scripts/pennyroyal/bench_decode.py",
+ "timestamp": "2026-12-02T06:20:35Z",
+ "suite": "text",
+ "sampling": "greedy",
+ "sampling_params": {
+  "temperature": 0.0
+ },
+ "model": "Qwen3.8-Flash-Next-PennyRoyal",
+ "args": {
+  "base_url": "http://127.0.0.1:8001",
+  "model": null,
+  "suite": "text",
+  "sampling": "greedy",
+  "runs": 3,
+  "kinds": "code",
+  "max_tokens": 1500,
+  "context_tokens": 99000,
+  "needles": 10,
+  "seeds": "11,23",
+  "longctx_max_tokens": 1024,
+  "mm_max_tokens": 1024,
+  "no_warmup": false
+ },
+ "environment": {
+  "server_info": {
+   "version": "0.5.19.dev490+gfb1216c6c",
+   "model_path": "<models>/RadixArk-Qwen3.8-Flash-Next-NVFP4-Penny25NVMe",
+   "served_model_name": "Qwen3.8-Flash-Next-PennyRoyal",
+   "speculative_algorithm": "EAGLE",
+   "speculative_num_steps": 3,
+   "speculative_num_draft_tokens": 4,
+   "context_length": 262144,
+   "mem_fraction_static": 0.981,
+   "kv_cache_dtype": "fp8_e4m3",
+   "max_total_num_tokens": 899200,
+   "moe_runner_backend": "marlin",
+   "speculative_moe_runner_backend": "flashinfer_cutlass"
+  },
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 621.14, 450.00 W, 3090 MHz"
+ },
+ "data": {
+  "prompts": {
+   "code": [
+    "Write a complete Python 3 module implementing a thread-safe LRU cache with per-entry TTL expiry, a background janitor thread, hit/miss statistics, and a decorator interface. Include full docstrings and a pytest test suite with at least ten tests. Output only the code.",
+    "Implement in TypeScript a small in-memory relational query engine: tables with typed columns, a parser for SELECT ... FROM ... WHERE ... ORDER BY ... LIMIT, hash joins, and an executor. Include unit tests using a minimal hand-written test runner. Output only the code.",
+    "Write a Go package implementing a token-bucket and a sliding-window-log rate limiter behind a common interface, an HTTP middleware that uses them keyed by client IP, Prometheus-style counters, and table-driven tests. Output only the code."
+   ]
+  },
+  "rows": {
+   "code": [
+    {
+     "prompt_tokens": 68,
+     "cached_tokens": 0,
+     "completion_tokens": 1500,
+     "ttft_s": 0.2208,
+     "gen_s": 3.6666,
+     "tok_s": 408.83,
+     "finish_reason": "length",
+     "verify_rounds": 432,
+     "accept": 3.472,
+     "ms_per_round": 8.487,
+     "kind": "code",
+     "prompt_idx": 0,
+     "rep": 0
+    },
+    {
+     "prompt_tokens": 68,
+     "cached_tokens": 0,
+     "completion_tokens": 1500,
+     "ttft_s": 0.1137,
+     "gen_s": 3.5939,
+     "tok_s": 417.1,
+     "finish_reason": "length",
+     "verify_rounds": 423,
+     "accept": 3.546,
+     "ms_per_round": 8.496,
+     "kind": "code",
+     "prompt_idx": 0,
+     "rep": 1
+    },
+    {
+     "prompt_tokens": 68,
+     "cached_tokens": 0,
+     "completion_tokens": 1500,
+     "ttft_s": 0.1046,
+     "gen_s": 3.6271,
+     "tok_s": 413.28,
+     "finish_reason": "length",
+     "verify_rounds": 428,
+     "accept": 3.505,
+     "ms_per_round": 8.475,
+     "kind": "code",
+     "prompt_idx": 0,
+     "rep": 2
+    },
+    {
+     "prompt_tokens": 65,
+     "cached_tokens": 0,
+     "completion_tokens": 1500,
+     "ttft_s": 0.1049,
+     "gen_s": 3.5152,
+     "tok_s": 426.43,
+     "finish_reason": "length",
+     "verify_rounds": 417,
+     "accept": 3.597,
+     "ms_per_round": 8.43,
+     "kind": "code",
+     "prompt_idx": 1,
+     "rep": 0
+    },
+    {
+     "prompt_tokens": 65,
+     "cached_tokens": 0,
+     "completion_tokens": 1500,
+     "ttft_s": 0.1058,
+     "gen_s": 3.5246,
+     "tok_s": 425.3,
+     "finish_reason": "length",
+     "verify_rounds": 417,
+     "accept": 3.597,
+     "ms_per_round": 8.452,
+     "kind": "code",
+     "prompt_idx": 1,
+     "rep": 1
+    },
+    {
+     "prompt_tokens": 65,
+     "cached_tokens": 0,
+     "completion_tokens": 1500,
+     "ttft_s": 0.1243,
+     "gen_s": 3.5428,
+     "tok_s": 423.11,
+     "finish_reason": "length",
+     "verify_rounds": 418,
+     "accept": 3.589,
+     "ms_per_round": 8.476,
+     "kind": "code",
+     "prompt_idx": 1,
+     "rep": 2
+    },
+    {
+     "prompt_tokens": 58,
+     "cached_tokens": 0,
+     "completion_tokens": 1427,
+     "ttft_s": 0.0997,
+     "gen_s": 3.5201,
+     "tok_s": 405.1,
+     "finish_reason": "stop",
+     "verify_rounds": 415,
+     "accept": 3.439,
+     "ms_per_round": 8.482,
+     "kind": "code",
+     "prompt_idx": 2,
+     "rep": 0
+    },
+    {
+     "prompt_tokens": 58,
+     "cached_tokens": 0,
+     "completion_tokens": 1436,
+     "ttft_s": 0.1068,
+     "gen_s": 3.5457,
+     "tok_s": 404.71,
+     "finish_reason": "stop",
+     "verify_rounds": 418,
+     "accept": 3.435,
+     "ms_per_round": 8.483,
+     "kind": "code",
+     "prompt_idx": 2,
+     "rep": 1
+    },
+    {
+     "prompt_tokens": 58,
+     "cached_tokens": 0,
+     "completion_tokens": 1479,
+     "ttft_s": 0.2651,
+     "gen_s": 3.6015,
+     "tok_s": 410.39,
+     "finish_reason": "stop",
+     "verify_rounds": 425,
+     "accept": 3.48,
+     "ms_per_round": 8.474,
+     "kind": "code",
+     "prompt_idx": 2,
+     "rep": 2
+    }
+   ]
+  },
+  "results": {
+   "code": {
+    "request": {
+     "endpoint": "/generate",
+     "sampling": {
+      "temperature": 0.0
+     },
+     "enable_thinking": false,
+     "max_tokens": 1500
+    },
+    "summary": {
+     "tok_s": {
+      "median": 413.28,
+      "min": 404.71,
+      "max": 426.43,
+      "n": 9
+     },
+     "ms_per_round": {
+      "median": 8.476,
+      "min": 8.43,
+      "max": 8.496,
+      "n": 9
+     },
+     "accept": {
+      "median": 3.505,
+      "min": 3.435,
+      "max": 3.597,
+      "n": 9
+     },
+     "completion_tokens": {
+      "median": 1500,
+      "min": 1427,
+      "max": 1500,
+      "n": 9
+     },
+     "finish_reasons": [
+      "length",
+      "stop"
+     ]
+    }
+   }
+  }
+ }
+}
