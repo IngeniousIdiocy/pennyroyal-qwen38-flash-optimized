@@ -22,6 +22,8 @@ _TRITON_KERNELS = [
     ("ragged_verify_kernels", "pad_verify_lens_to_bucket"),
     ("ragged_verify_kernels", "build_qo_indptr"),
     ("reject_sampling", "chain_speculative_sampling_triton"),
+    ("sparse_verify", "sparse_target_probs"),
+    ("sparse_verify", "tree_speculative_sampling_target_only_sparse"),
 ]
 for _mod, _fn in _TRITON_KERNELS:
     register_kernel(

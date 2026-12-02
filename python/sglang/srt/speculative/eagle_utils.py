@@ -1,3 +1,5 @@
+# Modified by aiueo52 for flash-next-fast (2026); adapted for pennyroyal-qwen38-flash-optimized (2026); see NOTICE and MODIFICATIONS.md.
+
 from __future__ import annotations
 
 import logging
@@ -11,6 +13,7 @@ from sglang.kernels.ops.speculative.spec_tree import (
     sgl_build_tree_kernel_efficient_triton,
     verify_tree_greedy_kernel_triton,
 )
+from sglang.srt.environ import envs
 from sglang.srt.hardware_backend.npu.dsv4.dsv4_common_hooks import (
     maybe_build_dsv4_verify_bundle,
 )
@@ -650,6 +653,53 @@ def _verify_coins(
     return coins, coins_for_final_sampling
 
 
+def apply_min_p_renorm_probs(
+    probs: torch.Tensor,
+    min_ps: torch.Tensor,
+    draft_token_num: int,
+) -> torch.Tensor:
+    """Apply min_p filtering and renormalize row probabilities.
+
+    Matches the non-speculative sampler (`Sampler._sample_from_probs`): tokens
+    with ``p < min_p * max(p)`` are zeroed and the remaining distribution is
+    renormalized. Rows with ``min_p == 0`` are preserved unchanged.
+    """
+    expanded_min_ps = torch.repeat_interleave(
+        min_ps.reshape(-1), draft_token_num, dim=0
+    ).unsqueeze(1)
+    keep = probs >= probs.amax(dim=-1, keepdim=True) * expanded_min_ps
+    probs = probs * keep
+    probs.div_(probs.sum(dim=-1, keepdim=True))
+    return probs
+
+
+def _sparse_verify_kp(
+    batch: ScheduleBatch,
+    sampling_info: SamplingBatchInfo,
+    vocab_size: int,
+) -> int:
+    """Support width of the sparse target-only verify for this batch, or 0 for
+    the dense verify. Reads top_k from the requests on the CPU (no sync)."""
+    if not envs.SGLANG_SM120_SPEC_SPARSE_VERIFY.get():
+        return 0
+    if not sampling_info.need_top_k_sampling:
+        return 0
+    if get_spec().speculative_use_rejection_sampling:
+        return 0
+    reqs = getattr(batch, "reqs", None)
+    if not reqs or len(reqs) != len(batch.seq_lens):
+        return 0
+    top_ks = [r.sampling_params.top_k for r in reqs]
+    if min(top_ks) < 1:
+        return 0
+    from sglang.kernels.ops.speculative.sparse_verify import sparse_verify_width
+
+    kp = sparse_verify_width(max(top_ks))
+    if kp > vocab_size:
+        return 0
+    return kp
+
+
 def eagle_sample(
     verify_input: EagleVerifyInput,
     batch: ScheduleBatch,
@@ -756,6 +806,62 @@ def eagle_sample(
                 tp_group.broadcast(predict, src=0)
                 tp_group.broadcast(accept_index, src=0)
                 tp_group.broadcast(num_correct_drafts, src=0)
+    elif sparse_kp := _sparse_verify_kp(
+        batch, sampling_info, vocab_size=next_token_logits.shape[-1]
+    ):
+        # Target-only verify on the top-KP logits (SGLANG_SM120_SPEC_SPARSE_VERIFY);
+        # same distribution as the dense branch below up to rounding.
+        from sglang.kernels.ops.speculative.sparse_verify import (
+            sparse_target_probs,
+            tree_speculative_sampling_target_only_sparse,
+        )
+
+        num_draft = verify_input.draft_token_num
+        target_probs, target_index = sparse_target_probs(
+            logits=next_token_logits,
+            temperatures=sampling_info.temperatures,
+            top_ks=sampling_info.top_ks,
+            top_ps=sampling_info.top_ps,
+            min_ps=sampling_info.min_ps,
+            num_draft_tokens=num_draft,
+            kp=sparse_kp,
+            apply_top_p=sampling_info.need_top_p_sampling,
+            apply_min_p=sampling_info.need_min_p_sampling,
+            use_flashinfer_topk=envs.SGLANG_SM120_SPEC_SPARSE_TOPK.get(),
+        )
+        maybe_detect_nan(target_probs, "sparse verify: target_probs")
+        coins, coins_for_final_sampling = _verify_coins(
+            sampling_info=sampling_info,
+            seq_lens=batch.seq_lens,
+            draft_token_num=num_draft,
+            candidates=candidates,
+            device=device,
+        )
+        tree_speculative_sampling_target_only_sparse(
+            predicts=predict,  # mutable
+            accept_index=accept_index,  # mutable
+            accept_token_num=num_correct_drafts,  # mutable
+            candidates=candidates,
+            retrive_index=verify_input.retrieve_index,
+            retrive_next_token=verify_input.retrieve_next_token,
+            retrive_next_sibling=verify_input.retrieve_next_sibling,
+            uniform_samples=coins,
+            uniform_samples_for_final_sampling=coins_for_final_sampling,
+            target_probs=target_probs.view(bs, num_draft, sparse_kp),
+            target_index=target_index.view(bs, num_draft, sparse_kp),
+            vocab_size=next_token_logits.shape[-1],
+            threshold_single=get_spec().speculative_accept_threshold_single,
+            threshold_acc=get_spec().speculative_accept_threshold_acc,
+        )
+        tp_group = (
+            get_parallel().attn_tp_group
+            if is_dp_attention_enabled()
+            else get_tp_group()
+        )
+        if tp_group.world_size > 1:
+            tp_group.broadcast(predict, src=0)
+            tp_group.broadcast(accept_index, src=0)
+            tp_group.broadcast(num_correct_drafts, src=0)
     else:
         from sgl_kernel import (
             top_k_renorm_prob,
@@ -806,6 +912,15 @@ def eagle_sample(
                 )
                 maybe_detect_nan(
                     target_probs, "v2 verify: target_probs after top_p_renorm"
+                )
+            if sampling_info.need_min_p_sampling:
+                target_probs = apply_min_p_renorm_probs(
+                    target_probs,
+                    sampling_info.min_ps,
+                    verify_input.draft_token_num,
+                )
+                maybe_detect_nan(
+                    target_probs, "v2 verify: target_probs after min_p_renorm"
                 )
             target_probs = target_probs.reshape(bs, verify_input.draft_token_num, -1)
             draft_probs = (

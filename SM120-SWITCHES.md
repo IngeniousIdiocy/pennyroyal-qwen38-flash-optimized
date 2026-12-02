@@ -44,9 +44,11 @@ to leave them on and now turns them off.
 
 ## Off by default (opt-in)
 
-Three switches are off unless set, because they were off at `0ae003570`:
-`SGLANG_SM120_MOE_SINGLE_PDL_STREAM`, `SGLANG_SM120_GDN_FUSED_GATED_NORM` and
-`SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`. The measured launch
+Five switches are off unless set: `SGLANG_SM120_MOE_SINGLE_PDL_STREAM`,
+`SGLANG_SM120_GDN_FUSED_GATED_NORM` and `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`
+(off at `0ae003570`), plus the sparse sampled-verify switches
+`SGLANG_SM120_SPEC_SPARSE_VERIFY` and `SGLANG_SM120_SPEC_SPARSE_TOPK` (off
+until GPU A/B validates parity and speedup). The measured launch
 (`scripts/pennyroyal/launch_sm120.sh`) sets
 `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`.
 
@@ -122,6 +124,8 @@ acceptance 3.55 in both. Their kernels are still tested in isolation (see
 | `SGLANG_SM120_QSA_OVERLAP_KV_STORE` | on | K/V store issued on the main stream while the indexer runs (decode, verify) | KV stored inside attention | `python/sglang/srt/models/qwen4_exp.py:2078` | not visible in a kernel trace (stream placement only) | not visible in a kernel trace |
 | `SGLANG_SM120_FAST_TOPK_SPLITK` | on | split-K radix top-k for long rows (QSA index selection) | single-pass top-k | `python/sglang/kernels/ops/elementwise/fast_topk.py:11` | yes: 13 per round | yes: 12 per step |
 | `SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING` | on | MTP draft-extend runs only the last accepted token per request (TP1, one MTP layer); changes draft proposals, not the verified target output | draft-extend over all draft positions | `python/sglang/srt/models/qwen4_exp_mtp.py:307` | not visible in a kernel trace (changes how many draft tokens run) | not applicable (no MTP) |
+| `SGLANG_SM120_SPEC_SPARSE_VERIFY` | off | opt-in: target-only sampling verify over the top-KP logits (`KP = max(16, next_pow2(max_top_k + 8))`) when every request in the batch has `1 <= top_k <= 248`, avoiding full-vocabulary softmax/renorm/final-draw passes (adapted from `aiueo52/sglang-rtxpro6000`) | dense full-vocabulary target-only verify in `eagle_sample` | `python/sglang/srt/speculative/eagle_utils.py:683` | no (off; sampled MTP verify only, greedy unchanged) | not applicable (no MTP) |
+| `SGLANG_SM120_SPEC_SPARSE_TOPK` | off | opt-in: use FlashInfer radix `top_k` (`sorted=True, deterministic=True`) inside sparse verify instead of `torch.topk` (requires `SGLANG_SM120_SPEC_SPARSE_VERIFY` and FlashInfer) | `torch.topk` inside `sparse_target_probs` | `python/sglang/srt/speculative/eagle_utils.py:830` | no (off; requires `SPEC_SPARSE_VERIFY`) | not applicable (no MTP) |
 
 ## Tuning values (integers)
 
@@ -214,6 +218,7 @@ without an SM120 GPU.
 | `test_sm120_attention_kernels.py` | `FUSED_FP8_KV_STORE`, `QSA_COMPACT_KV`, `QSA_SPARSE_GQA_DECODE`, `FAST_TOPK_SPLITK`, `GDN_QKVZBA_VIEWS` | stock quantize-and-scatter, stock Triton gather (bitwise); FP32 sparse attention (stock `qsa_sparse_attention` meets the same bound); single-pass top-k; Triton split |
 | `test_sm120_hc_kernels.py` | `HC_MIX_CUDA`, `HC_CN_MIX_FUSE`, `HC_COMBINE_NORM` | FP32 HyperConnection math (the Triton mix meets the same bound); stock grouped RMSNorm |
 | `test_sm120_gdn_ple_kernels.py` | `FUSED_CONV_GDN`, `FUSED_CONV_GDN_NORM`, `PLE_POST_FUSE` | FP64 gated delta rule (stock conv state, bitwise); the model's unfused PLE path |
+| `test_sm120_sparse_verify.py` (CPU + SM120 GPU) | `SPEC_SPARSE_VERIFY`, `SPEC_SPARSE_TOPK`, plus `min_p` verify fix | dense target-only verify (`F.softmax` + `top_k`/`top_p`/`min_p` renorm + `tree_speculative_sampling_target_only`) and non-speculative `Sampler`; fallback triggers, equal-coin paths, and acceptance-rate statistics |
 
 Switches that change stream placement, copies or scheduling rather than a
 kernel are covered only by the end-to-end parity suite

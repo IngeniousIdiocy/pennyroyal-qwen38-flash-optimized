@@ -27,10 +27,13 @@ Third-party work included or built on:
   patches in scripts/pennyroyal/flashinfer/patches/.
 - Startup and weight-loading optimizations (MTP index planning, O_DIRECT
   safetensors reads, bulk NVFP4 MoE loading, expert map indexing, on-device
-  block-scale swizzle, and startup GC tuning) ported from
-  aiueo52/sglang-rtxpro6000 (branch flash-next-fast, commit b3048f436;
-  built on jpezzulli/sglang-rtxpro6000), Copyright 2026 aiueo52 and
-  contributors, Apache License 2.0.
+  block-scale swizzle, and startup GC tuning) and sparse speculative sampling
+  verify (`python/sglang/kernels/ops/speculative/sparse_verify.py`,
+  `python/sglang/srt/speculative/eagle_utils.py`) are ported or adapted from
+  aiueo52/sglang-rtxpro6000 (branch flash-next-fast, commit b3048f436 and
+  subsequent releases; built on jpezzulli/sglang-rtxpro6000, SGLang PR #36497,
+  and SGLang PR #30967), Copyright 2026 aiueo52 and contributors, Apache
+  License 2.0.
 
 Model weights are not part of this distribution. The checkpoint used for the
 published measurements, RadixArk/Qwen3.8-Flash-Next-NVFP4, is distributed under

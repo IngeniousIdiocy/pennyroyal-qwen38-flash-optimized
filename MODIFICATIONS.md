@@ -30,6 +30,8 @@ it under `kernels/ops/`. Each wrapper has an on/off switch documented in
 - `kernels/ops/gemm/sm120_online_fp8.py`: cache eviction hints on two loads.
 - `kernels/ops/mamba/mamba_state_indices_triton.py`: the replay-prep kernel also copies the optional track indices; docstring shortened.
 - `kernels/ops/quantization/gptq_marlin_repack.py`: repack into caller-provided storage (in-place NVFP4 Marlin repack).
+- `kernels/ops/speculative/__init__.py`: registers `sparse_verify.sparse_target_probs` and `sparse_verify.tree_speculative_sampling_target_only_sparse`.
+- `kernels/ops/speculative/sparse_verify.py` (new, adapted from `aiueo52/sglang-rtxpro6000` `flash-next-fast`, Apache-2.0): Triton sparse target-only sampling verify (`_sparse_target_probs_kernel` and `_tree_sampling_target_only_sparse_kernel` with 1D token-id-ordered sort/gather draw) plus pure-PyTorch reference mirrors.
 - `kernels/ops/speculative/gather_spec_extras.py`: adds a fused scatter kernel.
 - `kernels/ops/speculative/topk1.py`: optional FR-Spec hot-token map applied inside the top-1 kernel.
 
@@ -41,7 +43,7 @@ it under `kernels/ops/`. Each wrapper has an on/off switch documented in
 - Quantization: `srt/layers/quantization/marlin_utils_fp4.py`, `modelopt_quant.py`: NVFP4-to-Marlin repack reuses the checkpoint storage (frees about 9.4 GB of VRAM); `fp8.py`, `unquant.py`: small-M GEMV dispatch.
 - Memory and graphs: `srt/mem_cache/memory_pool.py` (fused FP8 KV store), `srt/mem_cache/qsa_kv_pool.py` (comment removed only), `srt/model_executor/cuda_graph_buffer_registry.py`, `forward_batch_info.py`, `runner/decode_cuda_graph_runner.py`, `runner_utils/buffers.py`, `srt/managers/overlap_utils.py`: fewer host-side copies around CUDA-graph replay; GPU-cached multimodal MRoPE positions (`forward_batch_info.py`).
 - Models: `srt/models/qwen2_moe.py`, `qwen3_5.py`, `qwen4_exp.py`, `qwen4_exp_mtp.py`: call sites of the fast paths, MoE stream layout, QSA overlap, MTP draft-extend pruning.
-- Speculative decoding: `srt/speculative/eagle_draft_cuda_graph_runner.py`, `eagle_draft_extend_cuda_graph_runner.py`, `eagle_worker_common.py`, `eagle_worker_v2.py`: fewer per-round copies and launches for top-k 1.
+- Speculative decoding: `srt/speculative/eagle_draft_cuda_graph_runner.py`, `eagle_draft_extend_cuda_graph_runner.py`, `eagle_utils.py` (`min_p` filtering in dense and sparse verify plus opt-in sparse target-only verify dispatch behind `SGLANG_SM120_SPEC_SPARSE_VERIFY` / `SGLANG_SM120_SPEC_SPARSE_TOPK`, adapted from `aiueo52/sglang-rtxpro6000`), `eagle_worker_common.py`, `eagle_worker_v2.py`: fewer per-round copies and launches for top-k 1, `min_p` verify fidelity fix, and opt-in sparse sampled verify.
 
 ## Changes made for the public release (this commit)
 
