@@ -160,3 +160,31 @@ launch. Settling it needs one more launch of this branch with the RAM table on
 and an unlimited locked-memory limit; that needs a production stop, so it was
 not done. Net, the 69.97 GB launches had 0.53 GB more free after both loads,
 and the KV cache took it (+40,320 tokens).
+
+## Follow-up: the slow state cleared with a Windows reboot
+
+Same client (`bench_decode.py --suite text --sampling greedy --kinds code`), same nine
+prompts, production server at the public commit `0ae003570`, n = 9 per set. Raw records:
+`bench/machine-state/`.
+
+| When (2026-12-01, Eastern) | Machine state | tok/s, median (range) | ms per round, median (range) | Accepted tokens per round |
+| --- | --- | --- | --- | --- |
+| 20:41 | fresh WSL guest, same Windows session | 410.8 (402.1–420.4) | 8.643 (8.382–8.770) | 3.555 |
+| 20:42 | same | 410.1 (398.1–416.5) | 8.598 (8.530–8.851) | 3.555 |
+| 21:15 | after a Windows reboot (booted 21:06) | 428.6 (414.1–438.1) | 8.216 (8.186–8.267) | 3.538 |
+| 21:15 | same | 430.0 (408.8–434.9) | 8.246 (8.227–8.296) | 3.546 |
+
+What this shows: restarting the WSL guest did not help, although the fresh guest loaded the
+whole 47.68 GiB RAM table on huge pages (47.60 GiB, against 29–33 GiB earlier that evening).
+Restarting Windows did. So the slow state was on the Windows side.
+
+What it does not show: which Windows-side condition caused it. Before the reboot that Windows
+session had been up for 25 days, and at 18:53 it logged 40 GPU driver graphics exceptions
+(`nvlddmkm` event 13) while the new kernel tests were hitting the BF16 compact-KV wrapper bug
+described above (fixed in this branch; the shipped FP8-KV configuration does not use that
+path). The last fast measurement was at 15:13 and the first slow one at 19:21, with nothing
+measured in between. After the reboot there were no driver events.
+
+The post-reboot round time (8.22–8.25 ms) is inside the afternoon session's range (7.65–8.38)
+and above its median (8.04). The post-reboot KV pool on production was 900,480 tokens; it was
+882,368 and 884,672 on earlier boots that day.
