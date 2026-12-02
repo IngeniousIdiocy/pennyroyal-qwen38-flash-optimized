@@ -9,7 +9,7 @@ An unofficial fork of [Penny Royal](https://github.com/jpezzulli/sglang-rtxpro60
 - **429–439 tok/s** greedy coding and **392–407 tok/s** sampled, at **8.04–8.24 ms** per verify round. Stock with the same flags runs at 329 tok/s and 10.8 ms: this build is **+30.9% on code and +34.6% on prose** (greedy, same session).
 - **Images:** a two-image conversation decodes **54% faster** than stock on turn 1 and **48.5% faster** on the cached turn 2.
 - **100K context:** **360.8 tok/s** decode on a cached ~99K-token prompt, **20/20** needle recall, **12–13K tok/s** cold prefill.
-- **Accuracy:** logprob parity with stock v3.1.7, **PASS** on two clean builds, |ΔNLL| **≤ 0.004** on prompts up to 68K tokens.
+- **Accuracy:** logprob parity with stock v3.1.7, **PASS** on two clean builds, |ΔNLL| **≤ 0.004** on prompts up to 68K tokens. Nothing is pruned or approximated relative to stock: no expert pruning, no approximate MoE path.
 - **Memory:** the Marlin MoE backend in **about 70 GB instead of about 80**. An in-place repack leaves room for an **885K–925K-token** FP8 KV pool, against 205K–219K for stock on the same Marlin backend, about 4×.
 - **Runs on a 64 GB host:** the 47.68 GiB PLE table goes into RAM when it fits and streams from NVMe when it does not, automatically.
 - **One setup script**, OpenAI and Anthropic APIs, **416 kernel tests**.
