@@ -31,7 +31,7 @@ normally gets the RAM table; less gets NVMe streaming, which measured 0–5 %
 slower decode. The server logs one line with the choice and the numbers. Set
 `1` or `0` to force it.
 
-## 2. Build (about 18 minutes)
+## 2. Build (16–18 minutes)
 
 ```bash
 git clone <this repository> pennyroyal-qwen38-flash-optimized
@@ -41,7 +41,7 @@ bash scripts/pennyroyal/setup_sm120.sh
 
 The script checks the tools above, creates `.venv`, builds the fork editable
 against the CUDA 13.0 PyTorch index, builds FlashInfer from the pinned source
-(about 13 of the 18 minutes), and installs the NVMe PLE reader into
+(about 13 of those minutes), and installs the NVMe PLE reader into
 `.ple-nvme`. It is safe to rerun.
 
 ## 3. Get the checkpoint and prepare the PLE overlay
