@@ -153,5 +153,6 @@ paths only the end-to-end parity suite covers: [SM120-SWITCHES.md](SM120-SWITCHE
 | Build fails on `wheel_stub` | Rerun `setup_sm120.sh`; it installs `wheel_stub` before the editable build. |
 | CUDA allocator errors on WSL2 | Do not set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`; the launcher unsets it. |
 | FlashInfer build killed | Less than ~5 GiB free RAM during the build; close other programs and rerun. |
+| On WSL2, decode a few percent slower than expected and long-prompt prefill much slower | Restart Windows. Seen once, after 25 days of uptime; a fresh WSL guest alone did not clear it. |
 
 All runtime switches: [SM120-SWITCHES.md](SM120-SWITCHES.md).
