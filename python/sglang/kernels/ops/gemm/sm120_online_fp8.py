@@ -306,6 +306,129 @@ def dequantize_rowwise_weight(
     return (weight.float() * scale[:, None]).to(dtype)
 
 
+def rowwise_fp8_prefill_mm_enabled() -> bool:
+    """Whether M > 16 rowwise-FP8 linears may use dynamic FP8 scaled_mm on SM120."""
+    return bool(envs.SGLANG_SM120_ROWWISE_FP8_PREFILL_MM.get())
+
+
+def rowwise_fp8_prefill_mm_weight_ok(
+    weight: torch.Tensor,
+    *,
+    device: torch.device,
+    scale: torch.Tensor | None = None,
+) -> bool:
+    """Whether a resident rowwise-FP8 weight satisfies SM120 fp8_scaled_mm alignment/layout."""
+    if scale is None:
+        scale = rowwise_scale_of(weight)
+    if scale is None or weight.dim() != 2:
+        return False
+    n, k = weight.shape
+    return (
+        weight.is_cuda
+        and weight.device == device
+        and weight.dtype is torch.float8_e4m3fn
+        and weight.is_contiguous()
+        and n > 0
+        and k > 0
+        and n % 16 == 0
+        and k % 16 == 0
+        and scale.is_cuda
+        and scale.device == device
+        and scale.dtype is torch.float32
+        and scale.dim() == 1
+        and scale.shape[0] == n
+        and scale.is_contiguous()
+    )
+
+
+def rowwise_fp8_prefill_mm_supported(
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    scale: torch.Tensor | None = None,
+    bias: torch.Tensor | None = None,
+) -> bool:
+    """Whether ``rowwise_fp8_linear`` may run dynamic per-token FP8 scaled_mm on SM120.
+
+    Requires ``SGLANG_SM120_ROWWISE_FP8_PREFILL_MM`` enabled, exact SM120 CUDA
+    device, ``M > 16`` (leaving low-row decode/verify on the W8A16 GEMV/BF16
+    paths), BF16/FP16 activations, contiguous row-major ``[N, K]`` E4M3 weight
+    with ``K % 16 == 0`` and ``N % 16 == 0`` (so ``weight.t()`` is column-major
+    packed for CUTLASS SM120), and contiguous FP32 per-channel scales ``[N]``.
+    """
+    if not rowwise_fp8_prefill_mm_enabled():
+        return False
+    if x.dim() < 2 or weight.dim() != 2:
+        return False
+    n, k = weight.shape
+    if x.shape[-1] != k or k <= 0:
+        return False
+    m = x.numel() // k
+    if m <= _W8A16_GEMV_DONOR_MAX_M:
+        return False
+    if not (
+        x.is_cuda
+        and x.dtype in (torch.bfloat16, torch.float16)
+        and torch.cuda.get_device_capability(x.device) == (12, 0)
+    ):
+        return False
+    if not rowwise_fp8_prefill_mm_weight_ok(weight, device=x.device, scale=scale):
+        return False
+    if bias is not None and not (
+        bias.is_cuda
+        and bias.device == x.device
+        and bias.dtype == x.dtype
+        and bias.dim() == 1
+        and bias.shape[0] == n
+        and bias.is_contiguous()
+    ):
+        return False
+    return True
+
+
+def rowwise_fp8_linear(
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    bias: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Linear projection against a resident rowwise-FP8 weight ``[N, K]``.
+
+    On SM120 with ``SGLANG_SM120_ROWWISE_FP8_PREFILL_MM=1`` and ``M > 16``,
+    quantizes activations dynamically per token to E4M3 and executes CUTLASS
+    SM120 ``fp8_scaled_mm`` directly on ``weight.t()``, eliminating the
+    FP8->FP32->BF16 weight dequantization and BF16 GEMM fallback. All other
+    inputs (switch off, CPU, non-SM120, ``M <= 16``, or misaligned shapes)
+    keep the transient BF16/input-dtype dequantize + ``F.linear`` reference.
+    """
+    scale = _require_rowwise_scale(weight)
+    if x.dim() < 2 or x.shape[-1] != weight.shape[1]:
+        raise RuntimeError(
+            "SM120 rowwise FP8 linear input width does not match weight: "
+            f"x={tuple(x.shape)} weight={tuple(weight.shape)}"
+        )
+    if rowwise_fp8_prefill_mm_supported(x, weight, scale, bias):
+        from sgl_kernel import fp8_scaled_mm
+
+        from sglang.kernels.ops.quantization.fp8_kernel import (
+            sglang_per_token_quant_fp8,
+        )
+
+        orig_shape = x.shape[:-1]
+        x_2d = x.reshape(-1, weight.shape[1]).contiguous()
+        q_x, scale_x = sglang_per_token_quant_fp8(x_2d)
+        out = fp8_scaled_mm(
+            q_x,
+            weight.t(),
+            scale_x,
+            scale,
+            out_dtype=x.dtype,
+            bias=bias,
+        )
+        return out.reshape(*orig_shape, weight.shape[0])
+
+    dense = dequantize_rowwise_weight(weight, x.dtype)
+    return torch.nn.functional.linear(x, dense, bias)
+
+
 def _copy_parameter_attrs(source: torch.Tensor, destination: torch.Tensor) -> None:
     """Retain loader/sharding metadata when replacing a whole Parameter."""
     for name, value in vars(source).items():

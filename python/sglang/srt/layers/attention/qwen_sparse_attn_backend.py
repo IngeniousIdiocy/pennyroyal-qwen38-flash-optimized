@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Paged chunk-prefill dispatch ported from flash-next-fast commit 089550a57
+# (Copyright 2026 aiueo52 and contributors, Apache-2.0); see NOTICE and
+# MODIFICATIONS.md.
+
 """Sparse-attention backend for Qwen4-Exp models with an indexer.
 
 The backend is installed as the full-attention side of Qwen4-Exp's hybrid backend;
@@ -1903,6 +1908,38 @@ class QwenSparseAttnBackend(AttentionBackend):
         if diagnostics is not None:
             diagnostics.set_phase(layer.layer_id, "before_req_indices_to_list")
         req_to_token = self.req_to_token_pool.req_to_token
+        if (
+            envs.SGLANG_SM120_QSA_PAGED_PREFILL.get()
+            and k_buffer.dim() == 3
+            and v_buffer.dim() == 3
+            and req_to_token.dim() == 2
+            and req_to_token.stride(1) == 1
+        ):
+            # SGLANG_SM120_QSA_PAGED_PREFILL: resolve each request's logical
+            # top-k positions in place through req_to_token; avoids the
+            # req_pool_indices.tolist() D2H sync, full-context K/V index_select
+            # copies, and transient VRAM spikes (bitwise identical output).
+            sequence_lens_tensor = torch.tensor(
+                sequence_lens, dtype=torch.int32, device=q.device
+            )
+            if diagnostics is not None:
+                diagnostics.set_phase(layer.layer_id, "before_sparse_attention")
+            output = sparse_gqa_fwd_interface_triton_ck(
+                q.contiguous(),
+                k_buffer,
+                v_buffer,
+                topk_indices,
+                cu_seqlens_q,
+                None,
+                sequence_lens_tensor,
+                layer.scaling,
+                req_to_token=req_to_token,
+                req_pool_indices=forward_batch.req_pool_indices,
+                max_q=max(extend_lens, default=1),
+            )
+            if diagnostics is not None:
+                diagnostics.set_phase(layer.layer_id, "sparse_attention_enqueued")
+            return self._pad_extend_output(output, num_output_rows)
         req_indices = forward_batch.req_pool_indices.tolist()
         if diagnostics is not None:
             diagnostics.set_phase(layer.layer_id, "after_req_indices_to_list")
@@ -1936,6 +1973,7 @@ class QwenSparseAttnBackend(AttentionBackend):
             cu_seqlens_k,
             sequence_lens_tensor,
             layer.scaling,
+            max_q=max(extend_lens, default=1),
         )
         if diagnostics is not None:
             diagnostics.set_phase(layer.layer_id, "sparse_attention_enqueued")

@@ -240,7 +240,21 @@ class GatedResidual(HyperConnectionBase):
             )
             return (R + injection).flatten(-2)
 
+        def _mix_silu_div(x: torch.Tensor, hc: int) -> torch.Tensor:
+            return F.silu(x / hc)
+
+        def _mix_sigmoid_mul_mean(
+            up_out: torch.Tensor,
+            hyper_input_normed: torch.Tensor,
+            hc: int,
+            hs: int,
+        ) -> torch.Tensor:
+            gate = torch.sigmoid(up_out).unflatten(-1, (hc, hs))
+            return (gate * hyper_input_normed.unflatten(-1, (hc, hs))).mean(dim=-2)
+
         self._mix_compute = torch.compile(_mix_compute)
+        self._mix_silu_div = torch.compile(_mix_silu_div)
+        self._mix_sigmoid_mul_mean = torch.compile(_mix_sigmoid_mul_mean)
         self._combine_compute = torch.compile(_combine_compute)
 
     def mix(self, hyper_input: torch.Tensor, prenormed: Optional[torch.Tensor] = None):
@@ -360,7 +374,26 @@ class GatedResidual(HyperConnectionBase):
             ):
                 from sglang.kernels.ops.gemm.sm120_online_fp8 import (
                     dequantize_rowwise_weight,
+                    rowwise_fp8_linear,
+                    rowwise_fp8_prefill_mm_supported,
+                    rowwise_fp8_prefill_mm_weight_ok,
                 )
+
+                if rowwise_fp8_prefill_mm_supported(
+                    hyper_input_normed, down_weight
+                ) and rowwise_fp8_prefill_mm_weight_ok(
+                    up_weight, device=hyper_input_normed.device
+                ):
+                    down_out = rowwise_fp8_linear(hyper_input_normed, down_weight)
+                    lowrank_act = self._mix_silu_div(down_out, self.hc_count)
+                    up_out = rowwise_fp8_linear(lowrank_act, up_weight)
+                    mixed_input = self._mix_sigmoid_mul_mean(
+                        up_out,
+                        hyper_input_normed,
+                        self.hc_count,
+                        self.hidden_size,
+                    ).to(self.params_dtype)
+                    return mixed_input, (hyper_input, hyper_input_normed)
 
                 # Prefill/deterministic execution uses the compiled BF16 path.
                 # Materialize only transient BF16 operands from resident FP8.
@@ -395,6 +428,8 @@ class GatedResidual(HyperConnectionBase):
             from sglang.kernels.ops.elementwise.hc_combine_apply_norm import (
                 hc_combine_apply_norm,
                 hc_combine_apply_norm_precomputed,
+                hc_combine_apply_norm_prefill,
+                hc_combine_apply_norm_prefill_supported,
                 hc_combine_apply_norm_supported,
             )
 
@@ -416,6 +451,23 @@ class GatedResidual(HyperConnectionBase):
                         next_hc.hc_norm.variance_epsilon,
                     )
                 return hc_combine_apply_norm(
+                    block_output,
+                    hyper_input,
+                    hyper_input_normed,
+                    self.block_inject_weight.weight.data,
+                    next_hc.hc_norm.weight.data,
+                    next_hc.hc_norm.variance_epsilon,
+                )
+            if hc_combine_apply_norm_prefill_supported(
+                block_output,
+                hyper_input,
+                hyper_input_normed,
+                self.block_inject_weight.weight,
+                next_hc.hc_norm.weight,
+                self.hc_count,
+                self.hidden_size,
+            ):
+                return hc_combine_apply_norm_prefill(
                     block_output,
                     hyper_input,
                     hyper_input_normed,

@@ -291,6 +291,144 @@ __global__ __launch_bounds__(160) void hc_cn_apply_norm_precomputed_kernel(
   PDLTriggerSecondary<kUsePDL>();
 }
 
+// Single-launch fused HC combine + per-branch Gemma RMSNorm for large-M prefill (M > 32).
+// Grid: M CTAs (one per token), Block: 256 threads = 8 warps = 4 branches x 2 warps (64 threads/branch).
+// Each thread owns 5 contiguous-warp-striped uint4 vectors (40 bf16 elems) inside its branch
+// (64 * 40 = 2560 exact): Phase 1 reads normed_residual once to compute the 4 gate scalars;
+// Phase 2 updates residual, stores out_residual, and accumulates per-branch sum-of-squares on the
+// bf16-rounded residual in registers; Phase 3 reduces each branch across its 2 warps and writes
+// out_normed without re-reading out_residual from HBM.
+template <int64_t kHcCount, int64_t kHiddenSize, bool kUsePDL>
+__global__ __launch_bounds__(256) void hc_combine_norm_prefill_kernel(
+    const __nv_bfloat16* __restrict__ block_output,
+    const __nv_bfloat16* __restrict__ residual,
+    const __nv_bfloat16* __restrict__ normed_residual,
+    const __nv_bfloat16* __restrict__ inject_weight,
+    const __nv_bfloat16* __restrict__ next_norm_weight,
+    __nv_bfloat16* __restrict__ out_residual,
+    __nv_bfloat16* __restrict__ out_normed,
+    float eps) {
+  using namespace device;
+  static_assert(kHcCount == 4 && kHiddenSize == 2560);
+  constexpr int64_t kRowSize = kHcCount * kHiddenSize;  // 10240
+  constexpr uint32_t kNumWarps = 8;
+  constexpr uint32_t kThreadsPerBranch = 64;
+  constexpr uint32_t kVecsPerThread = (kHiddenSize / 8) / kThreadsPerBranch;  // 5
+
+  const uint32_t m = blockIdx.x;
+  const uint32_t tid = threadIdx.x;
+  const uint32_t warp_id = tid >> 5;
+  const uint32_t lane = tid & 31;
+  const uint32_t branch = tid >> 6;        // 0..3
+  const uint32_t local_tid = tid & 63;     // 0..63
+  const int64_t row_off = static_cast<int64_t>(m) * kRowSize;
+  const int64_t y_row_off = static_cast<int64_t>(m) * kHiddenSize;
+
+  PDLWaitPrimary<kUsePDL>();
+
+  // Phase 1: gate values a_c = 2 * sigmoid(dot(normed_residual[m, :], inject_weight[c, :]) / 4).
+  uint4 n_vec[kVecsPerThread];
+#pragma unroll
+  for (uint32_t j = 0; j < kVecsPerThread; ++j) {
+    const uint32_t col_in_row = branch * kHiddenSize + (local_tid + j * kThreadsPerBranch) * 8;
+    n_vec[j] = *reinterpret_cast<const uint4*>(normed_residual + row_off + col_in_row);
+  }
+
+  __shared__ float gate_smem[kHcCount][kNumWarps];
+#pragma unroll
+  for (int c = 0; c < kHcCount; ++c) {
+    const __nv_bfloat16* wc_ptr = inject_weight + static_cast<int64_t>(c) * kRowSize;
+    float sum = 0.0f;
+#pragma unroll
+    for (uint32_t j = 0; j < kVecsPerThread; ++j) {
+      const uint32_t col_in_row = branch * kHiddenSize + (local_tid + j * kThreadsPerBranch) * 8;
+      const uint4 wv = __ldg(reinterpret_cast<const uint4*>(wc_ptr + col_in_row));
+      const __nv_bfloat162* n2 = reinterpret_cast<const __nv_bfloat162*>(&n_vec[j]);
+      const __nv_bfloat162* w2 = reinterpret_cast<const __nv_bfloat162*>(&wv);
+#pragma unroll
+      for (int i = 0; i < 4; ++i) {
+        float2 nf = __bfloat1622float2(n2[i]);
+        float2 wf = __bfloat1622float2(w2[i]);
+        sum = fmaf(nf.x, wf.x, sum);
+        sum = fmaf(nf.y, wf.y, sum);
+      }
+    }
+    sum = warp::reduce_sum(sum);
+    if (lane == 0) {
+      gate_smem[c][warp_id] = sum;
+    }
+  }
+  __syncthreads();
+
+  __shared__ float a_shared[kHcCount];
+  if (tid < kHcCount) {
+    float total = 0.0f;
+#pragma unroll
+    for (uint32_t w = 0; w < kNumWarps; ++w) {
+      total += gate_smem[tid][w];
+    }
+    a_shared[tid] = 2.0f / (1.0f + __expf(-total * 0.25f));
+  }
+  __syncthreads();
+
+  // Phase 2: combine residual + a_branch * block_output, store out_residual, accumulate sq_sum.
+  const float a = a_shared[branch];
+  uint4 r_rounded[kVecsPerThread];
+  float sq_sum = 0.0f;
+#pragma unroll
+  for (uint32_t j = 0; j < kVecsPerThread; ++j) {
+    const uint32_t col_in_branch = (local_tid + j * kThreadsPerBranch) * 8;
+    const uint32_t col_in_row = branch * kHiddenSize + col_in_branch;
+    const uint4 rv = *reinterpret_cast<const uint4*>(residual + row_off + col_in_row);
+    const uint4 yv = *reinterpret_cast<const uint4*>(block_output + y_row_off + col_in_branch);
+    const __nv_bfloat162* r2 = reinterpret_cast<const __nv_bfloat162*>(&rv);
+    const __nv_bfloat162* y2 = reinterpret_cast<const __nv_bfloat162*>(&yv);
+    uint4 out_r;
+    __nv_bfloat162* or2 = reinterpret_cast<__nv_bfloat162*>(&out_r);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+      float2 rf = __bfloat1622float2(r2[i]);
+      float2 yf = __bfloat1622float2(y2[i]);
+      __nv_bfloat162 b2 = __floats2bfloat162_rn(fmaf(a, yf.x, rf.x), fmaf(a, yf.y, rf.y));
+      or2[i] = b2;
+      float2 bf = __bfloat1622float2(b2);
+      sq_sum = fmaf(bf.x, bf.x, fmaf(bf.y, bf.y, sq_sum));
+    }
+    *reinterpret_cast<uint4*>(out_residual + row_off + col_in_row) = out_r;
+    r_rounded[j] = out_r;
+  }
+
+  // Phase 3: per-branch RMSNorm across each branch's 2 warps, store out_normed.
+  sq_sum = warp::reduce_sum(sq_sum);
+  __shared__ float sq_smem[kNumWarps];
+  if (lane == 0) {
+    sq_smem[warp_id] = sq_sum;
+  }
+  __syncthreads();
+
+  const float branch_sq = sq_smem[branch * 2] + sq_smem[branch * 2 + 1];
+  const float inv_rms = rsqrtf(branch_sq * (1.0f / static_cast<float>(kHiddenSize)) + eps);
+
+#pragma unroll
+  for (uint32_t j = 0; j < kVecsPerThread; ++j) {
+    const uint32_t col_in_row = branch * kHiddenSize + (local_tid + j * kThreadsPerBranch) * 8;
+    const uint4 nw = __ldg(reinterpret_cast<const uint4*>(next_norm_weight + col_in_row));
+    const __nv_bfloat162* r2 = reinterpret_cast<const __nv_bfloat162*>(&r_rounded[j]);
+    const __nv_bfloat162* nw2 = reinterpret_cast<const __nv_bfloat162*>(&nw);
+    uint4 out_n;
+    __nv_bfloat162* on2 = reinterpret_cast<__nv_bfloat162*>(&out_n);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+      float2 bf = __bfloat1622float2(r2[i]);
+      float2 wf = __bfloat1622float2(nw2[i]);
+      on2[i] = __floats2bfloat162_rn(bf.x * inv_rms * (1.0f + wf.x), bf.y * inv_rms * (1.0f + wf.y));
+    }
+    *reinterpret_cast<uint4*>(out_normed + row_off + col_in_row) = out_n;
+  }
+
+  PDLTriggerSecondary<kUsePDL>();
+}
+
 template <bool kUsePDL>
 struct HcCombineNormKernel {
   static void run(
@@ -356,6 +494,41 @@ struct HcCombineNormKernel {
         static_cast<const __nv_bfloat16*>(block_output.data_ptr()),
         static_cast<const __nv_bfloat16*>(residual.data_ptr()),
         static_cast<const float*>(alpha.data_ptr()),
+        static_cast<const __nv_bfloat16*>(next_norm_weight.data_ptr()),
+        static_cast<__nv_bfloat16*>(out_residual.data_ptr()),
+        static_cast<__nv_bfloat16*>(out_normed.data_ptr()),
+        static_cast<float>(eps));
+  }
+
+  static void run_large_m(
+      const tvm::ffi::TensorView block_output,
+      const tvm::ffi::TensorView residual,
+      const tvm::ffi::TensorView normed_residual,
+      const tvm::ffi::TensorView inject_weight,
+      const tvm::ffi::TensorView next_norm_weight,
+      const tvm::ffi::TensorView out_residual,
+      const tvm::ffi::TensorView out_normed,
+      double eps) {
+    using namespace host;
+    auto M_ = SymbolicSize{"M"};
+    auto device = SymbolicDevice{};
+    device.set_options<kDLCUDA>();
+    TensorMatcher({M_, 2560}).with_dtype<bf16_t>().with_device(device).verify(block_output);
+    TensorMatcher({M_, 10240}).with_dtype<bf16_t>().with_device(device)
+        .verify(residual).verify(normed_residual).verify(out_residual).verify(out_normed);
+    TensorMatcher({4, 10240}).with_dtype<bf16_t>().with_device(device).verify(inject_weight);
+    TensorMatcher({10240}).with_dtype<bf16_t>().with_device(device).verify(next_norm_weight);
+
+    const uint32_t M = static_cast<uint32_t>(M_.unwrap());
+    if (M == 0) {
+      return;
+    }
+    LaunchKernel(M, 256, device.unwrap()).enable_pdl(kUsePDL)(
+        hc_combine_norm_prefill_kernel<4, 2560, kUsePDL>,
+        static_cast<const __nv_bfloat16*>(block_output.data_ptr()),
+        static_cast<const __nv_bfloat16*>(residual.data_ptr()),
+        static_cast<const __nv_bfloat16*>(normed_residual.data_ptr()),
+        static_cast<const __nv_bfloat16*>(inject_weight.data_ptr()),
         static_cast<const __nv_bfloat16*>(next_norm_weight.data_ptr()),
         static_cast<__nv_bfloat16*>(out_residual.data_ptr()),
         static_cast<__nv_bfloat16*>(out_normed.data_ptr()),

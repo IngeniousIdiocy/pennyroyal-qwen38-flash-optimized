@@ -1726,9 +1726,13 @@ class Envs:
     SGLANG_SM120_HC_CN_MIX_FUSE = EnvSwitch(True)
     SGLANG_SM120_HC_CN_MAX_M = EnvInt(1)
     SGLANG_SM120_HC_COMBINE_NORM = EnvSwitch(True)
+    # Opt-in (off by default): single-launch fused HC combine + per-branch RMSNorm for prefill (M > 32).
+    SGLANG_SM120_HC_COMBINE_NORM_PREFILL = EnvSwitch(False)
     SGLANG_SM120_HC_MIX_CN_MODE = EnvInt(17)
     SGLANG_SM120_HC_MIX_CUDA = EnvSwitch(True)
     SGLANG_SM120_HC_MIX_MULTI_MODE = EnvInt(44)
+    # Opt-in (off by default): skip zero-filling Marlin MoE intermediate_cache13 when expert_map is None.
+    SGLANG_SM120_MARLIN_EMPTY_CACHE = EnvSwitch(False)
     SGLANG_SM120_MOE_COLAUNCH = EnvSwitch(True)
     SGLANG_SM120_MOE_COLAUNCH_HCTRIG = EnvInt(8)
     SGLANG_SM120_MOE_COLAUNCH_MAX_M = EnvInt(1)
@@ -1754,7 +1758,13 @@ class Envs:
     SGLANG_SM120_QSA_COMPACT_KV = EnvSwitch(True)
     SGLANG_SM120_QSA_GRAPH_METADATA = EnvSwitch(True)
     SGLANG_SM120_QSA_HI_PRI_STREAM = EnvSwitch(True)
+    # Opt-in (off by default): key-split QSA MQA indexer prefill (4 CTAs/SM target, bit-identical logits).
+    SGLANG_SM120_QSA_MQA_KSPLIT = EnvSwitch(False)
     SGLANG_SM120_QSA_OVERLAP_KV_STORE = EnvSwitch(True)
+    # Opt-in (off by default): paged QSA chunk-prefill reading KV pool in place via req_to_token.
+    SGLANG_SM120_QSA_PAGED_PREFILL = EnvSwitch(False)
+    # Opt-in (off by default): SM120 (BLOCK_N=32, num_warps=4, num_stages=2) tile config for QSA prefill total_q > 512.
+    SGLANG_SM120_QSA_PREFILL_SM120_TILES = EnvSwitch(False)
     SGLANG_SM120_QSA_SIGMOID_OUT_FUSE = EnvSwitch(True)
     SGLANG_SM120_QSA_SIGMOID_OUT_FUSE_MAX_M = EnvInt(4)
     SGLANG_SM120_QSA_SPARSE_GQA_DECODE = EnvSwitch(True)
@@ -1762,10 +1772,11 @@ class Envs:
     SGLANG_SM120_ROUTER_GEMV_TOPK = EnvSwitch(True)
     SGLANG_SM120_ROUTER_V2 = EnvSwitch(True)
     # Opt-in (off by default until GPU A/B): row-wise FP8 CUDA GEMV, fusions,
-    # and fused shared-expert gate_up+SiLU for v3.1.7 online row-wise FP8 weights.
+    # fused shared-expert gate_up+SiLU, and M > 16 dynamic FP8 scaled_mm prefill.
     SGLANG_SM120_ROWWISE_FP8_FUSIONS = EnvSwitch(False)
     SGLANG_SM120_ROWWISE_FP8_GEMV = EnvSwitch(False)
     SGLANG_SM120_ROWWISE_FP8_GEMV_SILU = EnvSwitch(False)
+    SGLANG_SM120_ROWWISE_FP8_PREFILL_MM = EnvSwitch(False)
     # Opt-in (off by default): FlashInfer radix top-k inside sparse verify
     # instead of torch.topk (requires SGLANG_SM120_SPEC_SPARSE_VERIFY).
     SGLANG_SM120_SPEC_SPARSE_TOPK = EnvSwitch(False)

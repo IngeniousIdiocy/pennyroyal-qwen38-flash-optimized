@@ -44,17 +44,22 @@ to leave them on and now turns them off.
 
 ## Off by default (opt-in)
 
-Eight kernel/verify switches are off unless set:
+The following switches are off unless set:
 
-- `SGLANG_SM120_MOE_SINGLE_PDL_STREAM`, `SGLANG_SM120_GDN_FUSED_GATED_NORM` and
-  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`, which were off at `0ae003570` (the
-  measured launch `scripts/pennyroyal/launch_sm120.sh` sets
-  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`).
-- `SGLANG_SM120_ROWWISE_FP8_GEMV`, `SGLANG_SM120_ROWWISE_FP8_FUSIONS` and
-  `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU`, opt-in SM120 row-wise FP8 CUDA GEMV and
-  fusion paths for A/B benchmarking against upstream Triton `_w8a16_gemv_kernel`.
-- `SGLANG_SM120_SPEC_SPARSE_VERIFY` and `SGLANG_SM120_SPEC_SPARSE_TOPK`, opt-in
-  sparse sampled verify switches (off until GPU A/B validates parity and speedup).
+- Decode/staging opt-ins carried from `0ae003570`:
+  `SGLANG_SM120_MOE_SINGLE_PDL_STREAM`, `SGLANG_SM120_GDN_FUSED_GATED_NORM` and
+  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`. The measured launch
+  (`scripts/pennyroyal/launch_sm120.sh`) sets
+  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`.
+- Row-wise FP8 decode GEMV & fusion opt-ins (pending GPU A/B):
+  `SGLANG_SM120_ROWWISE_FP8_GEMV`, `SGLANG_SM120_ROWWISE_FP8_FUSIONS`, and
+  `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU`.
+- Sparse sampled verify opt-ins (pending GPU A/B):
+  `SGLANG_SM120_SPEC_SPARSE_VERIFY` and `SGLANG_SM120_SPEC_SPARSE_TOPK`.
+- Prefill opt-ins (pending SM120 GPU A/B and parity validation):
+  `SGLANG_SM120_ROWWISE_FP8_PREFILL_MM`, `SGLANG_SM120_QSA_MQA_KSPLIT`,
+  `SGLANG_SM120_QSA_PAGED_PREFILL`, `SGLANG_SM120_QSA_PREFILL_SM120_TILES`,
+  `SGLANG_SM120_HC_COMBINE_NORM_PREFILL`, and `SGLANG_SM120_MARLIN_EMPTY_CACHE`.
 
 ## Kernel fast paths
 
@@ -122,13 +127,19 @@ acceptance 3.55 in both. Their kernels are still tested in isolation (see
 | `SGLANG_SM120_HC_MIX_CUDA` | on | CUDA HyperConnection mix kernel; also gates `HC_CN_MIX_FUSE` | Triton HyperConnection mix | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:14` | yes | yes |
 | `SGLANG_SM120_HC_CN_MIX_FUSE` | on | combine-norm fused with the next mix | separate launches | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:15` | yes, in the M = 1 draft layer only (`HC_CN_MAX_M` = 1) | yes: in every layer (`hc_mix_cn` kernels, 7.6 % of GPU time) |
 | `SGLANG_SM120_HC_COMBINE_NORM` | on | fused HyperConnection combine + apply + norm | upstream combine and norm | `python/sglang/kernels/ops/elementwise/hc_combine_apply_norm.py:18` | yes | yes: 95 launches in 59 steps; the other combine-norms are fused into the `hc_mix_cn` kernels |
+| `SGLANG_SM120_HC_COMBINE_NORM_PREFILL` | off | opt-in: single-launch fused HyperConnection combine + per-branch Gemma RMSNorm for prefill (`M > 32`), avoiding the 84 MB `out_residual` HBM re-read per layer | separate `hc_combine` and `grouped_gemma_rmsnorm` launches | `python/sglang/kernels/ops/elementwise/hc_combine_apply_norm.py:118` | no (off; prefill `M > 32` only) | no (off; prefill `M > 32` only) |
+| `SGLANG_SM120_MARLIN_EMPTY_CACHE` | off | opt-in: allocate Marlin MoE `intermediate_cache13` with `torch.empty` instead of `torch.zeros` when `expert_map is None` (EP=1, unmasked top-k routing; skips ~210 MB zero-fill per layer at `M = 4096`) | `torch.zeros` allocation for `intermediate_cache13` | `python/sglang/srt/layers/moe/fused_moe_triton/fused_marlin_moe.py:397` | no (off; `M <= 8` uses `MOE_MARLIN_GEMV`) | no (off) |
 | `SGLANG_SM120_PLE_POST_FUSE` | on | fused PLE post-processing (Qwen4 per-layer embedding) | upstream PLE post path | `python/sglang/kernels/ops/elementwise/qwen4_ple_post_sm120.py:13` | no: needs one token per request; verify has four | yes: both stages, once per step |
 | `SGLANG_SM120_FUSED_FP8_KV_STORE` | on | FP8 quantization fused with the paged KV-cache scatter | quantize, then store | `python/sglang/kernels/ops/elementwise/kvcache_fp8_store.py:18` | yes | yes: 12 per step |
 | `SGLANG_SM120_QSA_SPARSE_GQA_DECODE` | on | SM120 QSA sparse GQA decode kernel | upstream QSA sparse attention | `python/sglang/kernels/ops/attention/qsa_sparse_gqa_decode_sm120.py:13` | yes: verify and draft | yes: 12 per step |
 | `SGLANG_SM120_QSA_COMPACT_KV` | on | compact KV gather for QSA | upstream gather | `python/sglang/kernels/ops/attention/qsa_compact_kv_sm120.py:18` | no: only the TRT-LLM attention path uses it, and sparse GQA decode takes up to 16 query rows | no |
 | `SGLANG_SM120_QSA_GRAPH_METADATA` | on | QSA forward metadata built inside the CUDA graph at batch size 1 | metadata built on the host before replay | `python/sglang/srt/layers/attention/qwen_sparse_attn_backend.py:1190`, `:2473` | yes: the in-graph metadata kernels run | yes |
 | `SGLANG_SM120_QSA_HI_PRI_STREAM` | on | QSA indexer runs on a high-priority stream when it overlaps the main chain | the model's ordinary alternate stream | `python/sglang/srt/models/qwen4_exp.py:2053` | not visible in a kernel trace (stream placement only) | not visible in a kernel trace |
+| `SGLANG_SM120_QSA_MQA_KSPLIT` | off | opt-in: key-split QSA MQA indexer prefill targeting 4 CTAs/SM on both absolute (`_tilelang_qsa_mqa_prefill_ksplit_kernel`, ported from `flash-next-fast` `0a758694d`) and relative prefill paths (bit-identical logits) | single-grid absolute prefill and 2-wave relative prefill | `python/sglang/srt/layers/attention/qsa/mqa.py:507`, `:550` | no (off; prefill only) | no (off; prefill only) |
 | `SGLANG_SM120_QSA_OVERLAP_KV_STORE` | on | K/V store issued on the main stream while the indexer runs (decode, verify) | KV stored inside attention | `python/sglang/srt/models/qwen4_exp.py:2078` | not visible in a kernel trace (stream placement only) | not visible in a kernel trace |
+| `SGLANG_SM120_QSA_PAGED_PREFILL` | off | opt-in: paged QSA chunk-prefill reads the KV pool in place via `req_to_token` (ported from `flash-next-fast` `089550a57`), eliminating per-layer `req_pool_indices.tolist()` syncs and full-context K/V `index_select` copies (bitwise identical output) | packed full-context K/V `index_select` copy before `_sparse_gqa_chunk_prefill` | `python/sglang/srt/layers/attention/qwen_sparse_attn_backend.py:1912` | no (off; chunked prefill only) | no (off; chunked prefill only) |
+| `SGLANG_SM120_QSA_PREFILL_SM120_TILES` | off | opt-in: SM120 `(BLOCK_N=32, num_warps=4, num_stages=2)` tile config for QSA sparse prefill at `total_q > 512` | L20/H20 fallback `(BLOCK_N=16, num_warps=1, num_stages=2)` | `python/sglang/srt/layers/attention/qsa/sparse_attn.py:38` | no (off; prefill `total_q > 512` only) | no (off; prefill `total_q > 512` only) |
+| `SGLANG_SM120_ROWWISE_FP8_PREFILL_MM` | off | opt-in: dynamic per-token FP8 activation quant + CUTLASS SM120 `fp8_scaled_mm` for `M > 16` rowwise-FP8 linears (used by HyperConnection `mix_down` and `mix_up`), eliminating transient FP8->FP32->BF16 weight dequantization and BF16 GEMM | dequantize rowwise-FP8 weights to BF16 and run `F.linear` | `python/sglang/kernels/ops/gemm/sm120_online_fp8.py:311` | no (off; prefill `M > 16` only) | no (off; prefill `M > 16` only) |
 | `SGLANG_SM120_FAST_TOPK_SPLITK` | on | split-K radix top-k for long rows (QSA index selection) | single-pass top-k | `python/sglang/kernels/ops/elementwise/fast_topk.py:11` | yes: 13 per round | yes: 12 per step |
 | `SGLANG_SM120_MTP_DRAFT_EXTEND_PRUNING` | on | MTP draft-extend runs only the last accepted token per request (TP1, one MTP layer); changes draft proposals, not the verified target output | draft-extend over all draft positions | `python/sglang/srt/models/qwen4_exp_mtp.py:307` | not visible in a kernel trace (changes how many draft tokens run) | not applicable (no MTP) |
 | `SGLANG_SM120_SPEC_SPARSE_VERIFY` | off | opt-in: target-only sampling verify over the top-KP logits (`KP = max(16, next_pow2(max_top_k + 8))`) when every request in the batch has `1 <= top_k <= 248`, avoiding full-vocabulary softmax/renorm/final-draw passes (adapted from `aiueo52/sglang-rtxpro6000`) | dense full-vocabulary target-only verify in `eagle_sample` | `python/sglang/srt/speculative/eagle_utils.py:683` | no (off; sampled MTP verify only, greedy unchanged) | not applicable (no MTP) |
@@ -248,6 +259,7 @@ without an SM120 GPU.
 | `test_sm120_gdn_ple_kernels.py` | `FUSED_CONV_GDN`, `FUSED_CONV_GDN_NORM`, `PLE_POST_FUSE` | FP64 gated delta rule (stock conv state, bitwise); the model's unfused PLE path |
 | `test_sm120_sparse_verify.py` (CPU + SM120 GPU) | `SPEC_SPARSE_VERIFY`, `SPEC_SPARSE_TOPK`, plus `min_p` verify fix | dense target-only verify (`F.softmax` + `top_k`/`top_p`/`min_p` renorm + `tree_speculative_sampling_target_only`) and non-speculative `Sampler`; fallback triggers, equal-coin paths, and acceptance-rate statistics |
 | `test_sm120_spec_c3.py` | `ADAPTIVE_POLICY`, `ADAPTIVE_STEP_A`, `ADAPTIVE_STEP_B`, `RND_DL_*`, `RND_VT_*`, M = 16 guards | `ConfidenceStepSlot`, `dl_policy`, `vt_policy`, M = 16 dispatch guards (CPU); `dl_kernels`/`vt_kernels` (CUDA) |
+| `test_sm120_prefill_opt.py` | `ROWWISE_FP8_PREFILL_MM`, `QSA_MQA_KSPLIT`, `QSA_PAGED_PREFILL`, `QSA_PREFILL_SM120_TILES`, `HC_COMBINE_NORM_PREFILL`, `MARLIN_EMPTY_CACHE` | CPU guard/fallback/planner checks + SM120 GPU accuracy/bitwise checks against BF16 dequant `F.linear`, stock HC combine+norm, single-pass QSA MQA, packed QSA chunk prefill, and zero-filled Marlin MoE |
 
 Switches that change stream placement, copies or scheduling rather than a
 kernel are covered only by the end-to-end parity suite

@@ -23,10 +23,14 @@ _partials_cache = {}
 def _jit_hc_combine_norm_module() -> Module:
     args = make_cpp_args(is_arch_support_pdl())
     return load_jit(
-        "hc_combine_apply_norm_v4",
+        "hc_combine_apply_norm_v5",
         *args,
         cuda_files=["elementwise/hc_combine_apply_norm.cuh"],
-        cuda_wrappers=[("run", f"HcCombineNormKernel<{args}>::run"), ("run_precomputed", f"HcCombineNormKernel<{args}>::run_precomputed")],
+        cuda_wrappers=[
+            ("run", f"HcCombineNormKernel<{args}>::run"),
+            ("run_precomputed", f"HcCombineNormKernel<{args}>::run_precomputed"),
+            ("run_large_m", f"HcCombineNormKernel<{args}>::run_large_m"),
+        ],
         extra_cuda_cflags=["-O3", "--use_fast_math"],
     )
 
@@ -97,5 +101,72 @@ def hc_combine_apply_norm_precomputed(
     out_n = torch.empty_like(residual)
     _jit_hc_combine_norm_module().run_precomputed(
         block_output, residual, alpha, next_norm_weight, out_r, out_n, float(eps)
+    )
+    return out_r, out_n
+
+
+def hc_combine_apply_norm_prefill_supported(
+    block_output: torch.Tensor,
+    residual: torch.Tensor,
+    normed_residual: torch.Tensor,
+    inject_weight: torch.Tensor,
+    next_norm_weight: torch.Tensor,
+    hc_count: int,
+    hidden_size: int,
+) -> bool:
+    """Whether the single-launch large-M (M > 32) combine + norm prefill kernel applies."""
+    if not envs.SGLANG_SM120_HC_COMBINE_NORM_PREFILL.get():
+        return False
+    return (
+        hc_count == 4
+        and hidden_size == 2560
+        and block_output.is_cuda
+        and residual.device == block_output.device
+        and normed_residual.device == block_output.device
+        and inject_weight.device == block_output.device
+        and next_norm_weight.device == block_output.device
+        and block_output.dtype == torch.bfloat16
+        and residual.dtype == torch.bfloat16
+        and normed_residual.dtype == torch.bfloat16
+        and inject_weight.dtype == torch.bfloat16
+        and next_norm_weight.dtype == torch.bfloat16
+        and block_output.dim() == 2
+        and residual.dim() == 2
+        and normed_residual.dim() == 2
+        and inject_weight.dim() == 2
+        and next_norm_weight.dim() == 1
+        and block_output.shape[0] > 32
+        and block_output.shape[1] == 2560
+        and residual.shape == (block_output.shape[0], 10240)
+        and normed_residual.shape == (block_output.shape[0], 10240)
+        and inject_weight.shape == (4, 10240)
+        and next_norm_weight.shape == (10240,)
+        and block_output.is_contiguous()
+        and residual.is_contiguous()
+        and normed_residual.is_contiguous()
+        and inject_weight.is_contiguous()
+        and next_norm_weight.is_contiguous()
+    )
+
+
+def hc_combine_apply_norm_prefill(
+    block_output: torch.Tensor,
+    residual: torch.Tensor,
+    normed_residual: torch.Tensor,
+    inject_weight: torch.Tensor,
+    next_norm_weight: torch.Tensor,
+    eps: float = 1e-6,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    out_r = torch.empty_like(residual)
+    out_n = torch.empty_like(residual)
+    _jit_hc_combine_norm_module().run_large_m(
+        block_output,
+        residual,
+        normed_residual,
+        inject_weight,
+        next_norm_weight,
+        out_r,
+        out_n,
+        float(eps),
     )
     return out_r, out_n

@@ -32,12 +32,15 @@ Third-party work included or built on:
   `python/sglang/srt/speculative/eagle_utils.py`), adaptive confidence
   step-width policy, CUDA-graph conditional draft-length stopping (DL),
   verify-time MoE tail-row masking (VT), online-softmax top-1 draft
-  postprocessing, VT-capped chain rejection sampling, and the rotating >= 4x L2
-  CUDA-graph replay timing methodology in `scripts/pennyroyal/bench_group_b_kernels.py`
-  are ported or adapted from aiueo52/sglang-rtxpro6000 (branch flash-next-fast,
-  commit b3048f436 and subsequent releases; built on jpezzulli/sglang-rtxpro6000,
-  SGLang PR #36497, and SGLang PR #30967), Copyright 2026 aiueo52 and
-  contributors, Apache License 2.0.
+  postprocessing, VT-capped chain rejection sampling, key-split QSA MQA
+  prefill (`mqa.py`, commit 0a758694d), paged QSA chunk-prefill
+  (`sparse_attn.py`, `qwen_sparse_attn_backend.py`, commit 089550a57), and
+  the rotating >= 4x L2 CUDA-graph replay timing methodology in
+  `scripts/pennyroyal/bench_group_b_kernels.py` are ported or adapted from
+  aiueo52/sglang-rtxpro6000 (branch flash-next-fast, commit b3048f436 and
+  subsequent releases; built on jpezzulli/sglang-rtxpro6000, SGLang PR #36497,
+  and SGLang PR #30967), Copyright 2026 aiueo52 and contributors, Apache
+  License 2.0.
 
 Model weights are not part of this distribution. The checkpoint used for the
 published measurements, RadixArk/Qwen3.8-Flash-Next-NVFP4, is distributed under

@@ -5,6 +5,7 @@ import torch.nn.functional as F
 import triton
 import triton.language as tl
 
+from sglang.srt.environ import envs
 from sglang.srt.layers import zero_copy_context
 from sglang.srt.utils import is_cuda
 from sglang.srt.utils.custom_op import register_custom_op
@@ -403,12 +404,24 @@ def fused_marlin_moe(
         device=hidden_states.device,
         dtype=hidden_states.dtype,
     )
-    # Marlin skips masked expert rows, so their shared cache must start at zero.
-    intermediate_cache13 = torch.zeros(
-        (M * topk_ids.shape[1] * max(gemm1_n, K),),
-        device=hidden_states.device,
-        dtype=hidden_states.dtype,
-    )
+    # Marlin skips masked expert rows, so their shared cache must start at zero
+    # whenever expert masking (EP or VT tail masking) may be present. With
+    # not has_masked_experts and unmasked top-k routing, every row in [0, M*topk)
+    # is overwritten by GEMM1 and GEMM2 (and split-K slice 0 zeroes its own rows
+    # before atomicAdd), so opting into torch.empty avoids zero-filling
+    # ~210 MB/layer at M=4096.
+    if not has_masked_experts and envs.SGLANG_SM120_MARLIN_EMPTY_CACHE.get():
+        intermediate_cache13 = torch.empty(
+            (M * topk_ids.shape[1] * max(gemm1_n, K),),
+            device=hidden_states.device,
+            dtype=hidden_states.dtype,
+        )
+    else:
+        intermediate_cache13 = torch.zeros(
+            (M * topk_ids.shape[1] * max(gemm1_n, K),),
+            device=hidden_states.device,
+            dtype=hidden_states.dtype,
+        )
     intermediate_cache1 = intermediate_cache13[: M * topk_ids.shape[1] * gemm1_n]
     intermediate_cache1 = intermediate_cache1.view(-1, gemm1_n)
     intermediate_cache3 = intermediate_cache13[: M * topk_ids.shape[1] * K]
