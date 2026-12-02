@@ -27,8 +27,8 @@ NGRAM_HEADS = 16
 LOOKUP_TOKENS = 4096
 LOOKUP_ROWS = LOOKUP_TOKENS * NGRAM_HEADS
 TABLE_ROWS = 4096
-ROW_BUDGET_ROWS = 16 * 1024**2 // EMBEDDING_DIM  # _STAGING_MIB bytes at 1 B/row
-FP8_BUDGET_NBYTES = 16 * 1024**2
+ROW_BUDGET_ROWS = 32 * 1024**2 // EMBEDDING_DIM  # _STAGING_MIB bytes at 1 B/row
+FP8_BUDGET_NBYTES = 32 * 1024**2
 BF16_BUDGET_NBYTES = 2 * FP8_BUDGET_NBYTES
 _STUBBED = object()
 # Saved and restored around the stubbed import: the rest of the suite (and the
@@ -43,9 +43,12 @@ _PACKAGE_MODULES = (
 
 
 def _stub_sglang():
+    # The backend reads its switches from the real registry, so it is not stubbed.
+    environ = importlib.import_module("sglang.srt.environ")
     return {
         "sglang": types.ModuleType("sglang"),
         "sglang.srt": types.ModuleType("sglang.srt"),
+        "sglang.srt.environ": environ,
         "sglang.srt.distributed": SimpleNamespace(
             get_tp_group=lambda: None,
             tensor_model_parallel_all_reduce=lambda value: value,
@@ -169,6 +172,9 @@ def backend():
     reader = _recording_reader(recorder)
     stubs = _dependency_stubs(reader)
     with pytest.MonkeyPatch.context() as monkeypatch:
+        # Staging is the NVMe path; with the RAM table on (auto picks it for this
+        # small table) the gather spins on CUDA events the stubs do not provide.
+        monkeypatch.setenv("SGLANG_SSD_STREAM_RAM_TABLE", "0")
         # No GPU here: keep the pinned-memory, CUDA-event/stream and kernel
         # launches inert so begin_gather reaches the real capacity check.
         real_empty = torch.empty
@@ -339,7 +345,7 @@ def test_stubbed_import_is_fresh_and_restored():
 
 def test_slots_stay_bounded_and_match_pinned_buffers(backend, fp8_staged, bf16_staged):
     for staged in (fp8_staged, bf16_staged):
-        assert len(staged._slots) == backend._STAGING_SLOTS == 2
+        assert len(staged._slots) == backend._STAGING_SLOTS == 4
         assert all(
             slot.rows_raw.shape[0] == staged._staging_capacity_rows
             for slot in staged._slots
