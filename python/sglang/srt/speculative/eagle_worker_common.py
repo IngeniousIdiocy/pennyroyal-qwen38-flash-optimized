@@ -327,6 +327,7 @@ def build_eagle_verify_input(
     num_draft_tokens: int,
     tree_mask_mode: TreeMaskMode,
     device: str,
+    vt_confidence: Optional[torch.Tensor] = None,
 ) -> EagleVerifyInput:
     """Shared draft() tail: idle input, tree-mask build, EagleVerifyInput assembly.
 
@@ -345,6 +346,20 @@ def build_eagle_verify_input(
     # Write straight into the backend's buffer when it owns one and this batch
     # fits; an eager batch past the captured max_bs falls back to allocating.
     bs = batch.seq_lens.shape[0]
+    vt_lens = None
+    if vt_confidence is not None:
+        from sglang.srt.speculative.dl_policy import dl_hostw_enabled, dl_tau
+        from sglang.srt.speculative.vt_kernels import compute_lengths, length_buffer
+
+        if bs != 1 or topk != 1 or num_draft_tokens != num_steps + 1:
+            raise ValueError("VT/HOSTW requires one unpadded topk=1 draft chain")
+
+        if dl_tau() > 0:
+            vt_lens = length_buffer(vt_confidence.device)
+            if dl_hostw_enabled():
+                vt_lens = vt_lens[:bs]
+        else:
+            vt_lens = compute_lengths(vt_confidence[:bs], num_steps)[:bs]
     target_attn_backend = target_worker.model_runner.attn_backend
     verify_mask = target_attn_backend.verify_mask
     if verify_mask is None:
@@ -400,6 +415,7 @@ def build_eagle_verify_input(
         seq_lens_sum=None,
         seq_lens_cpu=None,
         draft_probs=draft_probs,
+        vt_lens=vt_lens,
     )
 
 
@@ -534,16 +550,21 @@ def run_eagle_verify(
             ),
         )
 
-    # Must stay ahead of the target verify launch below.
-    grammar_tree = (
-        GrammarTree.from_device(
-            verify_input.retrieve_next_token,
+    # Must stay ahead of the target verify launch below. With VT the bitmask covers
+    # only rows 0..L, the rows acceptance can reach (same cap as eagle_sample);
+    # without VT (vt_lens None) the tree is passed through unchanged.
+    if batch.has_grammar:
+        from sglang.srt.speculative.eagle_utils import _cap_vt_chain_edges
+
+        grammar_tree = GrammarTree.from_device(
+            _cap_vt_chain_edges(
+                verify_input.retrieve_next_token, getattr(verify_input, "vt_lens", None)
+            ),
             verify_input.retrieve_next_sibling,
             verify_input.draft_token.view(verify_input.retrieve_next_token.shape),
         )
-        if batch.has_grammar
-        else None
-    )
+    else:
+        grammar_tree = None
 
     if metadata_ready_pre_pad:
         # Multi-layer eagle preserved-verbatim behavior: metadata init is

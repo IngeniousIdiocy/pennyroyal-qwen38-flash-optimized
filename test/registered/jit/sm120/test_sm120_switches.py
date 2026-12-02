@@ -54,10 +54,15 @@ def _fork_section_names() -> list[str]:
 
 
 def _doc_table_rows() -> dict[str, str]:
-    """Name -> default cell for the three tables that list current variables."""
+    """Name -> default cell for the four tables that list current variables."""
     text = SWITCHES_MD.read_text()
     rows = {}
-    for heading in ("## Kernel fast paths", "## Tuning values", "## NVMe PLE reader"):
+    for heading in (
+        "## Kernel fast paths",
+        "## Tuning values",
+        "## NVMe PLE reader",
+        "## Speculative decoding (confidence, DL, VT)",
+    ):
         start = text.index(heading)
         end = text.find("\n## ", start + 1)
         for line in text[start : end if end > 0 else None].splitlines():
@@ -75,7 +80,14 @@ def _doc_default(cell: str):
         return False
     if cell.startswith("automatic") or cell.startswith("unset"):
         return None
-    return int(cell)
+    if cell == "empty":
+        return ""
+    if len(cell) >= 2 and cell[0] == '"' and cell[-1] == '"':
+        return cell[1:-1]
+    try:
+        return int(cell)
+    except ValueError:
+        return float(cell)
 
 
 FORK_NAMES = _fork_section_names()
@@ -148,7 +160,7 @@ def test_old_name_stops_import_and_names_the_new_one(old, new):
 
 
 def test_no_undocumented_names_are_read():
-    pattern = re.compile(r"SGLANG_(?:SM120|SSD_STREAM)_[A-Z0-9_]+")
+    pattern = re.compile(r"SGLANG_(?:SM120|SSD_STREAM|RND_DL|RND_VT)_[A-Z0-9_]+")
     found = set()
     for root in (REPO / "python/sglang", REPO / "tools/ple_nvme/ssd_stream/src"):
         for path in root.rglob("*.py"):

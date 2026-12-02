@@ -700,6 +700,29 @@ def _sparse_verify_kp(
     return kp
 
 
+def _cap_vt_chain_edges(
+    retrieve_next_token: torch.Tensor, vt_lens: Optional[torch.Tensor]
+) -> torch.Tensor:
+    """Cut outgoing chain links at device L without changing the verify tree.
+
+    Row L remains a target/bonus row, but its draft successor is not verified.
+    The draft policy supplies lengths in [0, num_verify_tokens - 1].
+    """
+    if vt_lens is None:
+        return retrieve_next_token
+    if (
+        retrieve_next_token.ndim != 2
+        or vt_lens.shape != retrieve_next_token.shape[:1]
+        or vt_lens.dtype != torch.int32
+        or vt_lens.device != retrieve_next_token.device
+    ):
+        raise ValueError("VT acceptance requires device int32 lengths of shape [bs].")
+    rows = torch.arange(
+        retrieve_next_token.shape[1], device=vt_lens.device, dtype=vt_lens.dtype
+    )
+    return torch.where(rows.unsqueeze(0) < vt_lens.unsqueeze(1), retrieve_next_token, -1)
+
+
 def eagle_sample(
     verify_input: EagleVerifyInput,
     batch: ScheduleBatch,
@@ -767,6 +790,17 @@ def eagle_sample(
     if grammar_mask is not None:
         grammar_mask.apply(next_token_logits)
 
+    vt_lens = getattr(verify_input, "vt_lens", None)
+    retrieve_next_token = verify_input.retrieve_next_token
+    if vt_lens is not None:
+        if verify_input.tree_topk != 1:
+            raise ValueError("VT acceptance requires speculative_eagle_topk=1.")
+        if SIMULATE_ACC_LEN > 0:
+            raise ValueError("VT acceptance is incompatible with simulated acceptance.")
+        # Keep this cap local: attention still consumes the full tree; run_eagle_verify
+        # applies the same cap to the grammar bitmask tree.
+        retrieve_next_token = _cap_vt_chain_edges(retrieve_next_token, vt_lens)
+
     candidates = verify_input.draft_token.reshape(bs, verify_input.draft_token_num)
     predict_shape = list(next_token_logits.shape)[:-1]
     predict = torch.zeros(predict_shape, dtype=torch.int32, device=device).flatten()
@@ -786,7 +820,7 @@ def eagle_sample(
             accept_token_num=num_correct_drafts,  # mutable
             candidates=candidates,
             retrieve_index=verify_input.retrieve_index,
-            retrieve_next_token=verify_input.retrieve_next_token,
+            retrieve_next_token=retrieve_next_token,
             retrieve_next_sibling=verify_input.retrieve_next_sibling,
             target_predict=target_predict,
             topk=verify_input.tree_topk,
@@ -843,7 +877,7 @@ def eagle_sample(
             accept_token_num=num_correct_drafts,  # mutable
             candidates=candidates,
             retrive_index=verify_input.retrieve_index,
-            retrive_next_token=verify_input.retrieve_next_token,
+            retrive_next_token=retrieve_next_token,
             retrive_next_sibling=verify_input.retrieve_next_sibling,
             uniform_samples=coins,
             uniform_samples_for_final_sampling=coins_for_final_sampling,
@@ -953,7 +987,7 @@ def eagle_sample(
                 candidates=candidates,
                 # kwarg LHS retained as `retrive_*` to match sgl_kernel op schema.
                 retrive_index=verify_input.retrieve_index,
-                retrive_next_token=verify_input.retrieve_next_token,
+                retrive_next_token=retrieve_next_token,
                 retrive_next_sibling=verify_input.retrieve_next_sibling,
                 uniform_samples=coins,
                 uniform_samples_for_final_sampling=coins_for_final_sampling,
@@ -962,6 +996,11 @@ def eagle_sample(
                 threshold_single=get_spec().speculative_accept_threshold_single,
                 threshold_acc=get_spec().speculative_accept_threshold_acc,
                 deterministic=True,
+                **(
+                    {"vt_lens": vt_lens}
+                    if use_rejection_sampling and vt_lens is not None
+                    else {}
+                ),
             )
             del (
                 expanded_temperature,

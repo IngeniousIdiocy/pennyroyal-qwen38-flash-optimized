@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 _ENABLED = envs.SGLANG_SM120_BF16_GEMV.get()
 _V2_ENABLED = envs.SGLANG_SM120_BF16_GEMV_V2.get()
-_MAX_M = 8
+_MAX_M = 16
 
 
 @cache_once
@@ -29,7 +29,7 @@ def _is_sm120_cuda() -> bool:
 def _jit_bf16_gemv_module() -> Module:
     args = make_cpp_args(is_arch_support_pdl())
     return load_jit(
-        "bf16_gemv_sm120_v8",
+        "bf16_gemv_sm120_v9",
         *args,
         cuda_files=["gemm/bf16_gemv_sm120.cuh"],
         cuda_wrappers=[("run", f"Bf16GemvSm120Kernel<{args}>::run")],

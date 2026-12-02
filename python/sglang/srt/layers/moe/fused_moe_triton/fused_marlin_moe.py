@@ -235,9 +235,13 @@ def fused_marlin_moe(
     topk = topk_ids.shape[1]
     gemm1_n = 2 * N if is_gated else N
 
+    from sglang.srt.speculative.vt_kernels import active_lengths as _vt_active_lengths
+
+    vt_lens = _vt_active_lengths()
+
     if (
         is_nvfp4_marlin
-        and 1 <= M <= 8
+        and 1 <= M <= 16
         and K == 2560
         and N == 640
         and topk == 10
@@ -279,8 +283,13 @@ def fused_marlin_moe(
                     inter,
                     renormalize=renorm,
                     mode=-1,
+                    vt_lens=vt_lens,
                 )
             else:
+                if vt_lens is not None:
+                    from sglang.srt.speculative.vt_kernels import mask_verify_tail_
+
+                    mask_verify_tail_(topk_ids, topk_weights)
                 _mw.moe_w4a16_w13_silu(
                     hidden_states,
                     w1,
@@ -321,6 +330,12 @@ def fused_marlin_moe(
             )
             return output
 
+    if vt_lens is not None:
+        from sglang.srt.speculative.vt_kernels import mask_verify_tail_
+
+        mask_verify_tail_(topk_ids, topk_weights)
+    has_masked_experts = (expert_map is not None) or (vt_lens is not None)
+
     if workspace is None:
         from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
 
@@ -337,7 +352,7 @@ def fused_marlin_moe(
     if (
         M == 1
         and topk <= 32
-        and expert_map is None
+        and not has_masked_experts
         # The JIT kernel is int32-only; torch-native topk emits int64 -- let
         # that (test-only) shape take the generic path instead of casting.
         and topk_ids.dtype == torch.int32
@@ -352,7 +367,7 @@ def fused_marlin_moe(
     elif (
         2 <= M <= block_size_m
         and M * topk <= 64
-        and expert_map is None
+        and not has_masked_experts
         and topk_ids.dtype == torch.int32
     ):
         from sglang.kernels.ops.moe.moe_align_small_m import moe_align_small_m
@@ -422,7 +437,7 @@ def fused_marlin_moe(
         moe_block_size=block_size_m,
         top_k=topk,
         mul_topk_weights=False,
-        is_ep=expert_map is not None,
+        is_ep=has_masked_experts,
         b_q_type=scalar_type1,
         size_m=M,
         size_n=gemm1_n,
@@ -464,7 +479,7 @@ def fused_marlin_moe(
     else:
         raise ValueError(f"Unsupported activation: {activation=}, with {is_gated=}")
 
-    if expert_map is not None:
+    if has_masked_experts:
         intermediate_cache3.zero_()
 
     intermediate_cache3 = moe_wna16_marlin_gemm(
@@ -485,7 +500,7 @@ def fused_marlin_moe(
         moe_block_size=block_size_m,
         top_k=1,
         mul_topk_weights=True,
-        is_ep=expert_map is not None,
+        is_ep=has_masked_experts,
         b_q_type=scalar_type2,
         size_m=M * topk,
         size_n=K,

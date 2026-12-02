@@ -139,7 +139,10 @@ class AdaptiveController:
 
     @property
     def candidate_steps(self) -> list[int]:
-        return self.params.candidate_steps
+        from sglang.srt.speculative.dl_policy import dl_hostw_steps
+
+        # Execution widths do not become candidates in the C1/EMA estimator.
+        return sorted(set(self.params.candidate_steps).union(dl_hostw_steps()))
 
     @property
     def launch_cuda_graph_bs(self) -> list[int] | None:
@@ -182,14 +185,21 @@ class AdaptiveController:
 
     def init_states(self, cuda_graph_bs: list[int] | None = None) -> None:
         """Build and register runtime states for all candidate steps."""
+        from sglang.srt.speculative.dl_policy import dl_hostw_steps
+
         self.validate_candidates()
         self.params.set_cuda_graph_bs(cuda_graph_bs)
+        hostw_steps = dl_hostw_steps()
 
         for steps in self.candidate_steps:
             if steps in self._states:
                 continue
 
-            pruned_bs = self.params.cuda_graph_bs_for_step(steps)
+            pruned_bs = (
+                (sorted(cuda_graph_bs) if cuda_graph_bs else None)
+                if steps in hostw_steps
+                else self.params.cuda_graph_bs_for_step(steps)
+            )
             state = self.worker.build_adaptive_runtime_state(
                 speculative_num_steps=steps,
                 speculative_num_draft_tokens=steps + 1,
@@ -227,10 +237,22 @@ class AdaptiveController:
                 "while CUDA graphs still point at the old buffers"
             )
 
+    def observe_confidence(self, confidences: list[float], batch_size: int) -> None:
+        """Draft confidence for the chain that is about to be drafted."""
+        self.params.observe_confidence(confidences, batch_size)
+
     def activate_step_by_batch(self, batch_size: int) -> None:
+        from sglang.srt.speculative.dl_policy import dl_stepup_steps
+
         target = self.params.get_steps_for_batch(batch_size)
+        selected_steps = target
+        if batch_size == 1:
+            target = dl_stepup_steps(target, self._states)
         if target != self.worker.speculative_num_steps:
             self._activate(target)
+        observer = getattr(self.params, "observe_execution_steps", None)
+        if batch_size > 0 and observer is not None:
+            observer(selected_steps, self.worker.speculative_num_steps, batch_size)
 
     def on_verify_complete(
         self, num_correct_drafts_per_req: list[int], batch_size: int

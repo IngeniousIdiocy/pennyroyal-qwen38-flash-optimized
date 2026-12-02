@@ -143,6 +143,55 @@ class EagleDraftWorkerBase(ABC):
         self._topk1_score_indices_prealloc = torch.arange(
             num_steps, dtype=torch.long, device=self.device
         ).repeat(max_bs, 1)
+        self._init_confidence_channel(max_bs, num_steps)
+        if getattr(self, "_vt_enabled", False):
+            self._init_vt_confidence_buffers(max_bs, num_steps)
+
+    _conf_channel = None
+    _chain_conf_buf: Optional[torch.Tensor] = None
+    _vt_conf_buf: Optional[torch.Tensor] = None
+    _vt_position0: Optional[torch.Tensor] = None
+    _dl_enabled: bool = False
+
+    def _init_vt_confidence_buffers(self, max_bs: int, num_steps: int) -> None:
+        if self._vt_conf_buf is not None:
+            if (
+                max_bs > self._vt_conf_buf.shape[0]
+                or num_steps > self._vt_conf_buf.shape[1]
+            ):
+                raise ValueError(
+                    "VT confidence buffers cannot exceed launch dimensions"
+                )
+            return
+        self._vt_conf_buf = torch.zeros(
+            (max_bs, max(num_steps, 1)), dtype=torch.float32, device=self.device
+        )
+        self._vt_position0 = torch.zeros(
+            max_bs, dtype=torch.float32, device=self.device
+        )
+
+    def _init_confidence_channel(self, max_bs: int, num_steps: int) -> None:
+        from sglang.srt.speculative.adaptive_confidence import (
+            ConfidenceChannel,
+            chain_trace_enabled,
+            confidence_enabled,
+        )
+
+        if not confidence_enabled() or self._conf_channel is not None:
+            return
+        if chain_trace_enabled():
+            self._chain_conf_buf = torch.zeros(
+                (max_bs, max(num_steps, 1)), dtype=torch.float32, device=self.device
+            )
+        self._conf_channel = ConfidenceChannel(
+            device=self.device, max_bs=max_bs, max_steps=max(num_steps, 1)
+        )
+        logger.info(
+            "C1 draft-confidence channel enabled (max_bs=%d, steps=%d, chain_trace=%s)",
+            max_bs,
+            num_steps,
+            chain_trace_enabled(),
+        )
 
 
 class BaseSpecWorker(ABC):

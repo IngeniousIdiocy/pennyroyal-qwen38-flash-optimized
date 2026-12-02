@@ -2191,7 +2191,7 @@ class QwenSparseAttnBackend(AttentionBackend):
             and q.dtype == torch.bfloat16
             and q.is_contiguous()
             and q.ndim == 3
-            and 1 <= q.shape[0] <= 8
+            and 1 <= q.shape[0] <= _qgqa.QSA_SPARSE_GQA_DECODE_MAX_M
             and q.shape[1] == 24
             and q.shape[2] == 256
             and k_buffer.dtype == torch.float8_e4m3fn

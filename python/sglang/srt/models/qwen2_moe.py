@@ -624,13 +624,13 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
         return final_hidden_states
 
     def _forward_router_experts(self, hidden_states: torch.Tensor):
-        # Fast fused SM120 BF16 router GEMV + 1-warp TopK-10 softmax for M <= 4
+        # Fast fused SM120 BF16 router GEMV + 1-warp TopK-10 softmax for M <= 16
         if (
             not self.enable_shared_expert_fusion
             and hidden_states.is_cuda
             and hidden_states.dtype == torch.bfloat16
             and hidden_states.is_contiguous()
-            and 1 <= hidden_states.shape[0] <= 8
+            and 1 <= hidden_states.shape[0] <= 16
             and hidden_states.shape[1] == 2560
             and self.gate.weight.shape == (512, 2560)
             and self.gate.weight.dtype == torch.bfloat16

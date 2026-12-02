@@ -417,13 +417,33 @@ class AdaptiveSpeculativeParams:
         initial_steps: int,
         cfg_path: str | None = None,
     ):
+        from sglang.srt.speculative.adaptive_confidence import (
+            ConfidenceStepSlot,
+            confidence_policy_enabled,
+        )
+        from sglang.srt.speculative.dl_policy import dl_hostw_enabled
+
+        if dl_hostw_enabled():
+            from sglang.srt.runtime_context import get_spec
+
+            policy_initial_steps = getattr(
+                get_spec(), "_speculative_adaptive_initial_steps", None
+            )
+            if policy_initial_steps is not None:
+                initial_steps = policy_initial_steps
+
         cfg, bs_entries = _load_adaptive_config(cfg_path)
         self._bs_list: list[int] = sorted(bs_entries)
         self._slots: dict[int, AdaptiveStepSlot] = {}
         self._cuda_graph_bs: list[int] | None = None
 
+        slot_cls = (
+            ConfidenceStepSlot if confidence_policy_enabled() else AdaptiveStepSlot
+        )
+        self._confidence = slot_cls is ConfidenceStepSlot
+
         for bs, entry in sorted(bs_entries.items()):
-            self._slots[bs] = AdaptiveStepSlot(
+            self._slots[bs] = slot_cls(
                 initial_steps=initial_steps,
                 cfg={**cfg, **entry},
             )
@@ -431,7 +451,7 @@ class AdaptiveSpeculativeParams:
         first_slot = self._slots[self._bs_list[0]]
         log_info_on_rank0(
             logger,
-            f"AdaptiveSpeculativeParams initialized: "
+            f"AdaptiveSpeculativeParams initialized ({'confidence' if self._confidence else 'ema'}): "
             f"steps={first_slot.current_steps}, "
             f"candidate_steps={first_slot.candidate_steps}",
         )
@@ -444,8 +464,41 @@ class AdaptiveSpeculativeParams:
     def set_cuda_graph_bs(self, cuda_graph_bs: list[int] | None) -> None:
         self._cuda_graph_bs = sorted(cuda_graph_bs) if cuda_graph_bs else None
 
+    def get_bucket_for_batch(self, batch_size: int) -> int:
+        return self._find_closest_bs(self._pad_to_cuda_graph_bs(batch_size))
+
+    def get_candidate_steps_for_batch(self, batch_size: int) -> list[int]:
+        return self._route(batch_size).candidate_steps
+
     def get_steps_for_batch(self, batch_size: int) -> int:
         return self._route(batch_size).current_steps
+
+    def observe_confidence(self, confidences: list[float], batch_size: int) -> None:
+        """Feed the draft's position-0 top-1 probabilities to the live slot."""
+        if not self._confidence:
+            return
+        from sglang.srt.speculative.dl_policy import _flag_enabled, dl_hostw_enabled
+        import os
+
+        if batch_size <= 0 and (
+            _flag_enabled(os.environ, "SGLANG_RND_DL_STEPUP") or dl_hostw_enabled()
+        ):
+            return
+        self._route(batch_size).observe_confidence(confidences)
+
+    def observe_execution_steps(
+        self, selected_steps: int, execution_steps: int, batch_size: int
+    ) -> None:
+        """Associate one STEPUP/HOSTW round with its eventual verify result."""
+        if not self._confidence or batch_size <= 0:
+            return
+        from sglang.srt.speculative.dl_policy import _flag_enabled, dl_hostw_enabled
+        import os
+
+        if _flag_enabled(os.environ, "SGLANG_RND_DL_STEPUP") or dl_hostw_enabled():
+            self._route(batch_size).observe_execution_steps(
+                selected_steps, execution_steps
+            )
 
     def on_verify_complete(
         self, num_correct_drafts_per_req: list[int], batch_size: int

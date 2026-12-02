@@ -1,8 +1,8 @@
 """SM120 MoE kernels against their references, at the model's shapes.
 
 Qwen3.8-Flash-Next: hidden 2560, 512 experts, top-10, expert and shared-expert
-intermediate 640. Batch sizes M = 1..4 are decode and MTP verify rows; M = 8
-is the largest the wrappers accept.
+intermediate 640. Batch sizes M = 1..16 cover decode and MTP verify rows up to
+W16 (S=15 + bonus).
 """
 
 import sys
@@ -34,7 +34,8 @@ register_cuda_ci(est_time=240, stage="base-b-kernel-unit", runner_config="1-gpu-
 pytestmark = requires_sm120
 
 HIDDEN, EXPERTS, TOPK, INTER = 2560, 512, 10, 640
-DECODE_M = [1, 2, 3, 4, 8]
+DECODE_M = [1, 2, 3, 4, 8, 16]
+DECODE_M_BF16 = [1, 2, 3, 4, 8]
 
 
 # ------------------------------------------------------------------ fixtures
@@ -282,7 +283,7 @@ def bf16_moe():
     return w13, w2
 
 
-@pytest.mark.parametrize("m", DECODE_M)
+@pytest.mark.parametrize("m", DECODE_M_BF16)
 def test_bf16_moe_gemv(bf16_moe, m):
     """SGLANG_SM120_BF16_MOE_GEMV (unquantized draft experts, [up | gate] layout) vs FP32 reference."""
     from sglang.kernels.ops.moe.bf16_moe_gemv import bf16_moe_gemv, bf16_moe_gemv_supported
@@ -387,6 +388,207 @@ def test_moe_align_small_m(m, block_size):
     want = _expert_groups(*moe_align_block_size(ids, block_size, EXPERTS), block_size, ids)
     assert got == want
     assert sorted(t for v in got.values() for t in v) == list(range(ids.numel()))
+
+
+def test_moe_align_small_m_skips_negative_expert_ids():
+    """align_small_m skips VT-masked -1 expert ids and never emits -1 in expert_ids."""
+    from sglang.kernels.ops.moe.moe_align_small_m import moe_align_small_m
+
+    gen = torch.Generator().manual_seed(1199)
+    ids, _ = random_topk(4, EXPERTS, TOPK, gen)
+    ids[2:, :] = -1
+    sorted_ids, expert_ids, num_post = moe_align_small_m(ids, 8)
+    num_blocks = int(num_post.item()) // 8
+    assert num_blocks > 0
+    assert (expert_ids[:num_blocks] >= 0).all()
+    got = _expert_groups(sorted_ids, expert_ids, num_post, 8, ids)
+    assert sorted(t for v in got.values() for t in v) == list(range(2 * TOPK))
+
+
+# ------------------------------------------------------- VT -1 / tail skip
+@pytest.mark.parametrize("m", [1, 4, 8, 16])
+def test_marlin_gemv_vt_row_skip_exact(nvfp4_moe, m):
+    """W13, W2 (default, split-K, two-stage), and W2+shared_gate skip -1/0-weight slots with bit-exact active rows."""
+    from sglang.kernels.ops.moe import moe_w4a16_gemv as mw
+
+    _, layer = nvfp4_moe
+    x, ids, wts = _inputs(m, 1200 + m)
+    gen = torch.Generator().manual_seed(1300 + m)
+    shared = torch.randn((m, HIDDEN), generator=gen).to(torch.bfloat16).to(DEVICE)
+    gate_w = (torch.randn(HIDDEN, generator=gen) * 0.02).to(torch.bfloat16).to(DEVICE)
+
+    # Full unmasked reference run using the exact same SM120 GEMV kernels.
+    inter_full = torch.empty((m, TOPK, INTER), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w13_silu(
+        x, layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, ids, inter_full
+    )
+    out_full = torch.empty((m, HIDDEN), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce(
+        inter_full, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2, ids, wts, out_full
+    )
+    out_sg_full = torch.empty((m, HIDDEN), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce_shared_gate(
+        inter_full, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+        ids, wts, shared, x, gate_w, out_sg_full,
+    )
+
+    # Mask tail rows r > active_len with (-1, 0.0) just like VT.
+    active_len = m // 2
+    masked_ids = ids.clone()
+    masked_wts = wts.clone()
+    if active_len + 1 < m:
+        masked_ids[active_len + 1 :] = -1
+        masked_wts[active_len + 1 :] = 0.0
+
+    inter_vt = torch.full((m, TOPK, INTER), 7.0, dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w13_silu(
+        x, layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, masked_ids, inter_vt
+    )
+    assert torch.equal(inter_vt[: active_len + 1], inter_full[: active_len + 1])
+    if active_len + 1 < m:
+        assert torch.all(inter_vt[active_len + 1 :] == 0)
+
+    for w2_mode in (-1, 4, 10):
+        out_vt = torch.full((m, HIDDEN), 7.0, dtype=torch.bfloat16, device=DEVICE)
+        mw.moe_w4a16_w2_reduce(
+            inter_vt, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+            masked_ids, masked_wts, out_vt, mode=w2_mode,
+        )
+        if w2_mode == -1:
+            assert torch.equal(out_vt[: active_len + 1], out_full[: active_len + 1])
+        else:
+            assert torch.allclose(out_vt[: active_len + 1].float(), out_full[: active_len + 1].float(), atol=5e-2, rtol=5e-2)
+        if active_len + 1 < m:
+            assert torch.all(out_vt[active_len + 1 :] == 0)
+
+    # Shared-gate fused W2: active rows bit-exact, tail rows equal gate * shared_out.
+    out_sg_vt = torch.full((m, HIDDEN), 7.0, dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce_shared_gate(
+        inter_vt, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+        masked_ids, masked_wts, shared, x, gate_w, out_sg_vt,
+    )
+    assert torch.equal(out_sg_vt[: active_len + 1], out_sg_full[: active_len + 1])
+    if active_len + 1 < m:
+        g = torch.sigmoid(x[active_len + 1 :].float() @ gate_w.float())
+        expected_tail = (g[:, None] * shared[active_len + 1 :].float()).to(torch.bfloat16)
+        assert torch.allclose(out_sg_vt[active_len + 1 :].float(), expected_tail.float(), atol=2e-2, rtol=2e-2)
+
+    # Partial-row masking (mix of -1 ids and 0.0 weights inside row 0).
+    part_ids = ids[:1].clone()
+    part_wts = wts[:1].clone()
+    part_ids[0, 5:] = -1
+    part_wts[0, 3] = 0.0
+    part_wts[0, 5:] = 0.0
+    inter_p = torch.full((1, TOPK, INTER), 7.0, dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w13_silu(
+        x[:1], layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, part_ids, inter_p
+    )
+    assert torch.equal(inter_p[0, :5], inter_full[0, :5])
+    assert torch.all(inter_p[0, 5:] == 0)
+    out_p = torch.empty((1, HIDDEN), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce(
+        inter_p, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+        part_ids, part_wts, out_p,
+    )
+    # Reference: zero out slots 3 and 5..9 in wts with valid expert ids.
+    ref_wts = wts[:1].clone()
+    ref_wts[0, 3] = 0.0
+    ref_wts[0, 5:] = 0.0
+    out_p_ref = torch.empty((1, HIDDEN), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce(
+        inter_full[:1], layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+        ids[:1], ref_wts, out_p_ref,
+    )
+    assert torch.equal(out_p, out_p_ref)
+
+
+@pytest.mark.parametrize("m,active_len", [(4, 0), (4, 2), (8, 3), (16, 5), (16, 15)])
+def test_marlin_gemv_w13_with_fused_topk_vt_lens(nvfp4_moe, m, active_len):
+    """Fused router-TopK + W13 with device vt_lens skips tail rows cleanly and matches active rows bit-for-bit."""
+    from sglang.kernels.ops.moe import moe_w4a16_gemv as mw
+
+    _, layer = nvfp4_moe
+    x, _, _ = _inputs(m, 1400 + m)
+    logits = _tied_logits(m, 1500 + m)
+
+    ids_full = torch.empty((m, TOPK), dtype=torch.int32, device=DEVICE)
+    wts_full = torch.empty((m, TOPK), dtype=torch.float32, device=DEVICE)
+    inter_full = torch.empty((m, TOPK, INTER), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w13_silu_with_topk(
+        x, layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2,
+        logits, ids_full, wts_full, inter_full, renormalize=True,
+    )
+    out_full = torch.empty((m, HIDDEN), dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce(
+        inter_full, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+        ids_full, wts_full, out_full,
+    )
+
+    vt_lens = torch.tensor([active_len], dtype=torch.int32, device=DEVICE)
+    ids_vt = torch.full((m, TOPK), 99, dtype=torch.int32, device=DEVICE)
+    wts_vt = torch.full((m, TOPK), 9.0, dtype=torch.float32, device=DEVICE)
+    inter_vt = torch.full((m, TOPK, INTER), 7.0, dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w13_silu_with_topk(
+        x, layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2,
+        logits, ids_vt, wts_vt, inter_vt, renormalize=True, vt_lens=vt_lens,
+    )
+    out_vt = torch.full((m, HIDDEN), 7.0, dtype=torch.bfloat16, device=DEVICE)
+    mw.moe_w4a16_w2_reduce(
+        inter_vt, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
+        ids_vt, wts_vt, out_vt,
+    )
+
+    assert torch.equal(ids_vt[: active_len + 1], ids_full[: active_len + 1])
+    assert torch.equal(wts_vt[: active_len + 1], wts_full[: active_len + 1])
+    assert torch.equal(inter_vt[: active_len + 1], inter_full[: active_len + 1])
+    assert torch.equal(out_vt[: active_len + 1], out_full[: active_len + 1])
+    if active_len + 1 < m:
+        assert torch.all(ids_vt[active_len + 1 :] == -1)
+        assert torch.all(wts_vt[active_len + 1 :] == 0.0)
+        assert torch.all(inter_vt[active_len + 1 :] == 0)
+        assert torch.all(out_vt[active_len + 1 :] == 0)
+
+
+@pytest.mark.parametrize("use_gemv", [True, False])
+def test_fused_marlin_moe_vt_context_m16(nvfp4_moe, use_gemv):
+    """fused_marlin_moe at M=16 under VT verify_moe_context is bit-exact on active rows for both GEMV and stock Marlin."""
+    from types import SimpleNamespace
+
+    from sglang.srt.environ import envs
+    from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import fused_marlin_moe
+    from sglang.srt.speculative.vt_kernels import length_buffer, verify_moe_context
+
+    _, layer = nvfp4_moe
+    m, active_len = 16, 4
+    x, ids, wts = _inputs(m, 1600 + int(use_gemv))
+    dummy_gate = torch.empty((m, EXPERTS), device=DEVICE)
+
+    with envs.SGLANG_SM120_MOE_MARLIN_GEMV.override(use_gemv):
+        ref = fused_marlin_moe(
+            hidden_states=x, w1=layer.w13_weight, w2=layer.w2_weight,
+            w1_scale=layer.w13_weight_scale, w2_scale=layer.w2_weight_scale,
+            gating_output=dummy_gate, topk_weights=wts.clone(), topk_ids=ids.clone(),
+            global_num_experts=EXPERTS, w1_global_scale=layer.w13_weight_scale_2,
+            w2_global_scale=layer.w2_weight_scale_2, num_bits=4, is_gated=True,
+        )
+        lb = length_buffer(DEVICE)
+        lb.fill_(active_len)
+        fb = SimpleNamespace(batch_size=1)
+        vt_ids = ids.clone()
+        vt_wts = wts.clone()
+        with verify_moe_context(fb, m, DEVICE):
+            got = fused_marlin_moe(
+                hidden_states=x, w1=layer.w13_weight, w2=layer.w2_weight,
+                w1_scale=layer.w13_weight_scale, w2_scale=layer.w2_weight_scale,
+                gating_output=dummy_gate, topk_weights=vt_wts, topk_ids=vt_ids,
+                global_num_experts=EXPERTS, w1_global_scale=layer.w13_weight_scale_2,
+                w2_global_scale=layer.w2_weight_scale_2, num_bits=4, is_gated=True,
+            )
+
+    assert torch.equal(got[: active_len + 1], ref[: active_len + 1])
+    assert torch.all(got[active_len + 1 :] == 0)
+    assert torch.all(vt_ids[active_len + 1 :] == -1)
+    assert torch.all(vt_wts[active_len + 1 :] == 0.0)
 
 
 if __name__ == "__main__":

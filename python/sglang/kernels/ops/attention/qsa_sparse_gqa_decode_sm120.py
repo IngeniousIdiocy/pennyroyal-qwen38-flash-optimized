@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 _ENABLED = envs.SGLANG_SM120_QSA_SPARSE_GQA_DECODE.get()
 _MAX_SPLITS = 8
+QSA_SPARSE_GQA_DECODE_MAX_M = 16
 _DEFER_EXPAND_ACTIVE: bool = False
 _DEFER_EXPAND_BOX: list = [None]
 _SCRATCH: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = {}
@@ -19,7 +20,7 @@ _SCRATCH: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor, torch.Tensor, 
 
 def _get_scratch(device: torch.device, batch: int):
     idx = device.index or 0
-    cap = max(batch, 8)
+    cap = max(batch, QSA_SPARSE_GQA_DECODE_MAX_M)
     key = (idx, cap)
     bufs = _SCRATCH.get(key)
     if bufs is None:

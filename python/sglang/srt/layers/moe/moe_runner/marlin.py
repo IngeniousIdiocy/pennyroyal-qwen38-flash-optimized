@@ -150,12 +150,12 @@ def fused_experts_none_to_marlin(
         )
 
     # Skip allocating + zero-filling Marlin workspace (48x FillFunctor<int>/step)
-    # when our sm_120 W4A16 MoE GEMV fast path will handle M <= 4 without workspace.
+    # when our sm_120 W4A16 MoE GEMV fast path will handle M <= 16 without workspace.
     from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
 
     if (
         _mw.moe_w4a16_gemv_enabled()
-        and 1 <= hidden_states.shape[0] <= 8
+        and 1 <= hidden_states.shape[0] <= 16
         and hidden_states.shape[1] == 2560
         and quant_info.weight_bits == 4
         and quant_info.w13_global_scale is not None

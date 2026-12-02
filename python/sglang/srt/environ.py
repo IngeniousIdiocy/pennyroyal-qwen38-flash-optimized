@@ -1778,6 +1778,20 @@ class Envs:
     SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH = EnvOptionalSwitch()
     # Unset: on when the RAM table is on, off otherwise.
     SGLANG_SSD_STREAM_STAGING_SPIN_POLL = EnvOptionalSwitch()
+    # Speculative decoding (C3: confidence width policy, DL in-graph draft stop,
+    # VT verify MoE tail-row skip). Opt-in (off / "ema" / 0.0) by default.
+    SGLANG_ADAPTIVE_DEBUG = EnvSwitch(False)
+    SGLANG_ADAPTIVE_POLICY = EnvStr("ema")
+    SGLANG_ADAPTIVE_STEP_A = EnvFloat(9.74)
+    SGLANG_ADAPTIVE_STEP_B = EnvFloat(0.70)
+    SGLANG_ADAPTIVE_TRACE = EnvStr("")
+    SGLANG_RND_DL_HOSTW = EnvSwitch(False)
+    SGLANG_RND_DL_STEPUP = EnvSwitch(False)
+    SGLANG_RND_DL_STEPUP31 = EnvSwitch(False)
+    SGLANG_RND_DL_TAU = EnvFloat(0.0)
+    SGLANG_RND_DL_TAU_BY_S = EnvStr("")
+    SGLANG_RND_VT_GRAMMAR = EnvSwitch(True)
+    SGLANG_RND_VT_TAU = EnvFloat(0.0)
 
 
 envs = Envs()

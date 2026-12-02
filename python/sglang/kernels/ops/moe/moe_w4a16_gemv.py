@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 import torch
 
@@ -22,7 +22,8 @@ _DEFER_W2_BOX: list = [None]
 _DEFER_TOPK_ACTIVE = False
 _DEFER_TOPK_BOX: list = [None]
 _META_BUF_CACHE: dict[int, torch.Tensor] = {}
-_W2_SPLITK_BUF_CACHE: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+_W2_SPLITK_BUF_CACHE: dict[tuple[int, int, int], tuple[torch.Tensor, torch.Tensor]] = {}
+_EMPTY_VT_LENS_CACHE: dict[int, torch.Tensor] = {}
 
 
 def _get_meta_buf(device: torch.device) -> torch.Tensor:
@@ -34,15 +35,41 @@ def _get_meta_buf(device: torch.device) -> torch.Tensor:
     return buf
 
 
-def _get_w2_splitk_bufs(device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+def _get_empty_vt_lens(device: torch.device) -> torch.Tensor:
     idx = device.index or 0
-    bufs = _W2_SPLITK_BUF_CACHE.get(idx)
+    buf = _EMPTY_VT_LENS_CACHE.get(idx)
+    if buf is None:
+        buf = torch.empty((0,), dtype=torch.int32, device=device)
+        _EMPTY_VT_LENS_CACHE[idx] = buf
+    return buf
+
+
+def _get_w2_splitk_bufs(
+    device: torch.device, m: int = 16, n: int = 2560
+) -> tuple[torch.Tensor, torch.Tensor]:
+    idx = device.index or 0
+    cap = max(int(m), 16)
+    key = (idx, cap, int(n))
+    bufs = _W2_SPLITK_BUF_CACHE.get(key)
     if bufs is None:
-        partials = torch.empty((8, 10, 2560), dtype=torch.float32, device=device)
-        done = torch.zeros((8 * 320,), dtype=torch.int32, device=device)
+        partials = torch.empty((cap, 10, n), dtype=torch.float32, device=device)
+        done = torch.zeros((cap * (n >> 6) * 8,), dtype=torch.int32, device=device)
         bufs = (partials, done)
-        _W2_SPLITK_BUF_CACHE[idx] = bufs
+        _W2_SPLITK_BUF_CACHE[key] = bufs
     return bufs
+
+
+def select_w2_mode(m: int, mode: int = -1) -> int:
+    """Resolve W2 kernel mode for token count M (supports M=1..16 cleanly)."""
+    if mode >= 0:
+        return mode
+    if m == 1:
+        return _W2_M1_DEFAULT_MODE
+    if 2 <= m <= 16 and _W2_GROUPED_DEFAULT_MODE in (15, 16, 21, 23):
+        return _W2_GROUPED_DEFAULT_MODE
+    if 2 <= m <= 8 and _W2_GROUPED_DEFAULT_MODE in (18, 19):
+        return _W2_GROUPED_DEFAULT_MODE
+    return _W2_DEFAULT_MODE
 
 
 def moe_w4a16_gemv_enabled() -> bool:
@@ -64,7 +91,7 @@ def fuse_router_w13_enabled() -> bool:
 def _jit_moe_w4a16_gemv_module(use_pdl: bool = True) -> Module:
     args = make_cpp_args(use_pdl)
     return load_jit(
-        "moe_w4a16_marlin_gemv_v23_sm120",
+        "moe_w4a16_marlin_gemv_v24_sm120",
         *args,
         cuda_files=["moe/moe_w4a16_marlin_gemv_sm120.cuh"],
         cuda_wrappers=[
@@ -135,9 +162,11 @@ def moe_w4a16_w13_silu_with_topk(
     inter_out: torch.Tensor,
     renormalize: bool = True,
     mode: int = -1,
+    vt_lens: Optional[torch.Tensor] = None,
 ) -> None:
     if mode < 0:
         mode = (24 if _W13_MULTI_MODE is None else _W13_MULTI_MODE) if x.shape[0] > 1 else _W13_TOPK_M1_DEFAULT_MODE
+    vt_lens_t = _get_empty_vt_lens(x.device) if vt_lens is None else vt_lens
     _jit_moe_w4a16_gemv_module(True).run_w13_silu_with_topk(
         x,
         w13,
@@ -147,6 +176,7 @@ def moe_w4a16_w13_silu_with_topk(
         topk_ids,
         topk_weights,
         inter_out,
+        vt_lens_t,
         1 if renormalize else 0,
         int(mode),
     )
@@ -161,13 +191,7 @@ def moe_w4a16_w2_reduce(
     out: torch.Tensor,
     mode: int = -1,
 ) -> None:
-    if mode < 0:
-        if inter.shape[0] == 1:
-            mode = _W2_M1_DEFAULT_MODE
-        elif 2 <= inter.shape[0] <= 8 and _W2_GROUPED_DEFAULT_MODE in (15, 16, 18, 19, 21, 23):
-            mode = _W2_GROUPED_DEFAULT_MODE
-        else:
-            mode = _W2_DEFAULT_MODE
+    mode = select_w2_mode(inter.shape[0], mode)
     if mode in (18, 19) and 2 <= inter.shape[0] <= 8:
         _jit_moe_w4a16_gemv_module(True).run_w2_grouped(
             inter,
@@ -182,7 +206,7 @@ def moe_w4a16_w2_reduce(
         )
         return
     if mode in (10, 11, 12):
-        partials, _ = _get_w2_splitk_bufs(inter.device)
+        partials, _ = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
         _jit_moe_w4a16_gemv_module(True).run_w2_twostage(
             inter,
             w2,
@@ -196,7 +220,7 @@ def moe_w4a16_w2_reduce(
         )
         return
     if mode in (3, 4, 5):
-        partials, done = _get_w2_splitk_bufs(inter.device)
+        partials, done = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
         _jit_moe_w4a16_gemv_module(True).run_w2_splitk(
             inter,
             w2,
@@ -235,13 +259,7 @@ def moe_w4a16_w2_reduce_shared_gate(
     out: torch.Tensor,
     mode: int = -1,
 ) -> None:
-    if mode < 0:
-        if inter.shape[0] == 1:
-            mode = _W2_M1_DEFAULT_MODE
-        elif 2 <= inter.shape[0] <= 8 and _W2_GROUPED_DEFAULT_MODE in (15, 16, 18, 19, 21, 23):
-            mode = _W2_GROUPED_DEFAULT_MODE
-        else:
-            mode = _W2_DEFAULT_MODE
+    mode = select_w2_mode(inter.shape[0], mode)
     if mode in (18, 19) and 2 <= inter.shape[0] <= 8:
         _jit_moe_w4a16_gemv_module(True).run_w2_grouped_shared_gate(
             inter,
@@ -259,7 +277,7 @@ def moe_w4a16_w2_reduce_shared_gate(
         )
         return
     if mode in (10, 11, 12):
-        partials, _ = _get_w2_splitk_bufs(inter.device)
+        partials, _ = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
         _jit_moe_w4a16_gemv_module(True).run_w2_twostage_shared_gate(
             inter,
             w2,
@@ -276,7 +294,7 @@ def moe_w4a16_w2_reduce_shared_gate(
         )
         return
     if mode in (3, 4, 5):
-        partials, done = _get_w2_splitk_bufs(inter.device)
+        partials, done = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
         _jit_moe_w4a16_gemv_module(True).run_w2_splitk_shared_gate(
             inter,
             w2,

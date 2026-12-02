@@ -1869,7 +1869,19 @@ class Qwen4ExpLayerExtensionMixin:
             attn_tp_chunks = list(hidden_states.tensor_split(attn_tp_size))
             hidden_states = attn_tp_chunks[get_parallel().attn_tp_rank].contiguous()
 
-        hidden_states = self.mlp(hidden_states, forward_batch)
+        if (
+            getattr(self, "_vt_enabled", False)
+            and forward_batch.forward_mode.is_target_verify()
+            and forward_batch.batch_size == 1
+        ):
+            from sglang.srt.speculative.vt_kernels import verify_moe_context
+
+            with verify_moe_context(
+                forward_batch, hidden_states.shape[0], hidden_states.device
+            ):
+                hidden_states = self.mlp(hidden_states, forward_batch)
+        else:
+            hidden_states = self.mlp(hidden_states, forward_batch)
 
         if use_dp_moe_gather:
             hidden_states, global_hidden_states = (
@@ -2014,7 +2026,7 @@ class Qwen4ExpAttentionDecoderLayer(
             not will_capture
             and hidden_states.is_cuda
             and hidden_states.dtype == torch.bfloat16
-            and 1 <= hidden_states.shape[0] <= 8
+            and 1 <= hidden_states.shape[0] <= _qgqa.QSA_SPARSE_GQA_DECODE_MAX_M
             and (
                 forward_batch.forward_mode.is_decode()
                 or getattr(forward_batch.forward_mode, "is_target_verify", lambda: False)()
@@ -2221,7 +2233,38 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
         prefix: str = "",
         is_nextn: bool = False,
     ) -> None:
+        from sglang.srt.speculative.vt_policy import validate_environment as validate_vt_env
+
+        vt_tau = validate_vt_env() if not is_nextn else 0.0
+        if vt_tau > 0:
+            from sglang.srt.layers.moe.utils import get_moe_runner_backend
+
+            moe_backend = get_moe_runner_backend()
+            if (
+                get_parallel().tp_size != 1
+                or get_parallel().pp_size != 1
+                or get_parallel().attn_dp_size != 1
+                or not get_moe_a2a_backend().is_none()
+                or not (
+                    moe_backend.is_marlin()
+                    or moe_backend.is_auto()
+                    or moe_backend.is_flashinfer_cutlass()
+                )
+                or quant_config is None
+                or quant_config.get_name() not in ("modelopt_fp4", "modelopt_mixed")
+            ):
+                raise ValueError(
+                    "VT requires single-GPU Qwen4-Exp NVFP4 with Marlin or FlashInfer CUTLASS MoE"
+                )
         super().__init__(config, quant_config, prefix, is_nextn)
+        if vt_tau > 0:
+            from sglang.srt.speculative.vt_kernels import length_buffer
+
+            # Allocate before capture: an initialization fill inside the target
+            # graph would otherwise reset the runtime cap on every replay.
+            self._vt_lengths = length_buffer(self.embed_tokens.weight.device)
+            for i in range(self.start_layer, self.end_layer):
+                self.layers[i]._vt_enabled = True
         self.hc_count = config.hc_count
         self.hidden_size = config.hidden_size
         self.has_ple = bool(config.ple_layer_ids)

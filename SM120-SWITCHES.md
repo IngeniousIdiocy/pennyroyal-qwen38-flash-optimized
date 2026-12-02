@@ -118,7 +118,7 @@ acceptance 3.55 in both. Their kernels are still tested in isolation (see
 | `SGLANG_SM120_PLE_POST_FUSE` | on | fused PLE post-processing (Qwen4 per-layer embedding) | upstream PLE post path | `python/sglang/kernels/ops/elementwise/qwen4_ple_post_sm120.py:13` | no: needs one token per request; verify has four | yes: both stages, once per step |
 | `SGLANG_SM120_FUSED_FP8_KV_STORE` | on | FP8 quantization fused with the paged KV-cache scatter | quantize, then store | `python/sglang/kernels/ops/elementwise/kvcache_fp8_store.py:18` | yes | yes: 12 per step |
 | `SGLANG_SM120_QSA_SPARSE_GQA_DECODE` | on | SM120 QSA sparse GQA decode kernel | upstream QSA sparse attention | `python/sglang/kernels/ops/attention/qsa_sparse_gqa_decode_sm120.py:13` | yes: verify and draft | yes: 12 per step |
-| `SGLANG_SM120_QSA_COMPACT_KV` | on | compact KV gather for QSA | upstream gather | `python/sglang/kernels/ops/attention/qsa_compact_kv_sm120.py:18` | no: only the TRT-LLM attention path uses it, and sparse GQA decode takes up to 8 query rows | no |
+| `SGLANG_SM120_QSA_COMPACT_KV` | on | compact KV gather for QSA | upstream gather | `python/sglang/kernels/ops/attention/qsa_compact_kv_sm120.py:18` | no: only the TRT-LLM attention path uses it, and sparse GQA decode takes up to 16 query rows | no |
 | `SGLANG_SM120_QSA_GRAPH_METADATA` | on | QSA forward metadata built inside the CUDA graph at batch size 1 | metadata built on the host before replay | `python/sglang/srt/layers/attention/qwen_sparse_attn_backend.py:1190`, `:2473` | yes: the in-graph metadata kernels run | yes |
 | `SGLANG_SM120_QSA_HI_PRI_STREAM` | on | QSA indexer runs on a high-priority stream when it overlaps the main chain | the model's ordinary alternate stream | `python/sglang/srt/models/qwen4_exp.py:2053` | not visible in a kernel trace (stream placement only) | not visible in a kernel trace |
 | `SGLANG_SM120_QSA_OVERLAP_KV_STORE` | on | K/V store issued on the main stream while the indexer runs (decode, verify) | KV stored inside attention | `python/sglang/srt/models/qwen4_exp.py:2078` | not visible in a kernel trace (stream placement only) | not visible in a kernel trace |
@@ -148,7 +148,7 @@ Kernel parameters, not switches. Only the defaults were measured.
 | `SGLANG_SM120_MOE_W13_TOPK_M1_MODE` | 7 | Marlin GEMV W13-with-top-k kernel variant at M = 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:16` |
 | `SGLANG_SM120_MOE_W13_MULTI_MODE` | unset (22 for W13, 24 for W13 with top-k) | Marlin GEMV W13 kernel variant at M > 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:17` |
 | `SGLANG_SM120_MOE_W2_M1_MODE` | 15 | Marlin GEMV W2 kernel variant at M = 1 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:18` |
-| `SGLANG_SM120_MOE_W2_GROUPED_MODE` | 21 | Marlin GEMV W2 kernel variant at M = 2..8 | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:19` |
+| `SGLANG_SM120_MOE_W2_GROUPED_MODE` | 21 | Marlin GEMV W2 kernel variant at M = 2..16 (modes 15, 16, 21, 23; dedup modes 18, 19 at M = 2..8) | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:19` |
 | `SGLANG_SM120_MOE_W2_MODE` | 1 | Marlin GEMV W2 kernel variant otherwise | `python/sglang/kernels/ops/moe/moe_w4a16_gemv.py:20` |
 
 ## NVMe PLE reader (`tools/ple_nvme/ssd_stream`)
@@ -190,6 +190,25 @@ Bit-exact startup and checkpoint-loading switches ported from `aiueo52/sglang-rt
 | `SGLANG_LOAD_CHECKSUM` | off | log deterministic position-weighted 64-bit checksums of all loaded GPU parameters and buffers (for load-path bit-exactness verification) | `python/sglang/srt/model_loader/loader.py` |
 | `SGLANG_LOAD_CHECKSUM_FILE` | `""` | optional file path to append per-tensor load checksums when `SGLANG_LOAD_CHECKSUM=1` | `python/sglang/srt/model_loader/loader.py` |
 
+## Speculative decoding (confidence, DL, VT)
+
+Opt-in speculative width and tail-skipping controls ported from `aiueo52/sglang-rtxpro6000` (`flash-next-fast`, Apache-2.0) and wired into this fork's SM120 Marlin GEMV MoE kernels. All feature gates default off until GPU A/B validated. Both DL-stopped padding-tail skipping and standalone confidence-prefix VT (`SGLANG_RND_VT_TAU > 0`) are **100% target-distribution-exact**: they truncate the verified draft chain to prefix length `L` determined solely from draft confidences before target verify, mask only rows `r > L` (`topk_ids = -1`, `topk_weights = 0.0`), and cap verify acceptance at `L` so active rows `0..L` are bit-exact and no active-row experts are dropped.
+
+| Variable | Default | Values and effect | Read at |
+|---|---|---|---|
+| `SGLANG_ADAPTIVE_POLICY` | `"ema"` | Adaptive step-width policy: `"ema"` (default) or `"confidence"` (C3a throughput/confidence-bucket policy `ConfidenceStepSlot`) | `python/sglang/srt/speculative/adaptive_confidence.py:55` |
+| `SGLANG_ADAPTIVE_STEP_A` | 9.74 | Intercept `STEP_A` (ms) in linear iteration time model `STEP_A + STEP_B * S` for `ConfidenceStepSlot` (overridable per slot via config `step_a` or `step_time_ms`) | `python/sglang/srt/speculative/adaptive_confidence.py:50` |
+| `SGLANG_ADAPTIVE_STEP_B` | 0.70 | Per-step slope `STEP_B` (ms) in linear iteration time model `STEP_A + STEP_B * S` for `ConfidenceStepSlot` (overridable per slot via config `step_b` or `step_time_ms`) | `python/sglang/srt/speculative/adaptive_confidence.py:51` |
+| `SGLANG_ADAPTIVE_TRACE` | empty | File path prefix for JSONL per-step draft-confidence/acceptance chain trace (empty = disabled) | `python/sglang/srt/speculative/adaptive_confidence.py:59` |
+| `SGLANG_ADAPTIVE_DEBUG` | off | Verbose per-decision logging in `ConfidenceStepSlot` | `python/sglang/srt/speculative/adaptive_confidence.py:394` |
+| `SGLANG_RND_DL_TAU` | 0.0 | Cumulative draft confidence threshold `tau` in `[0, 1]` for DL in-graph CUDA-graph IF draft stopping (`0.0` = disabled; positive value also enables exact VT padding-tail MoE skip) | `python/sglang/srt/speculative/dl_policy.py:44` |
+| `SGLANG_RND_DL_TAU_BY_S` | empty | Optional comma-separated `S:tau` per-width DL thresholds (e.g. `3:0.45,7:0.40,15:0.35`; unset/empty = disabled) | `python/sglang/srt/speculative/dl_policy.py:49` |
+| `SGLANG_RND_DL_STEPUP` | off | Opt-in: remap `bs=1` DL execution width one tier wider (`3 -> 7`, `7 -> 15`, `15 -> 31` with `STEPUP31`) while keeping the C1 estimator unbiased | `python/sglang/srt/speculative/dl_policy.py:85` |
+| `SGLANG_RND_DL_HOSTW` | off | Opt-in: reserve host-selectable verify widths `(3, 7, 15)` when DL is active | `python/sglang/srt/speculative/dl_policy.py:67` |
+| `SGLANG_RND_DL_STEPUP31` | off | Opt-in: include width `31` in DL HOSTW / STEPUP states | `python/sglang/srt/speculative/dl_policy.py:73` |
+| `SGLANG_RND_VT_TAU` | 0.0 | Standalone verify-time confidence-prefix threshold `tau` in `[0, 1]` for exact MoE tail-row skip (`0.0` = disabled unless implied by `SGLANG_RND_DL_TAU > 0`) | `python/sglang/srt/speculative/vt_policy.py:16` |
+| `SGLANG_RND_VT_GRAMMAR` | on | When VT is active: `on` runs grammar-constrained requests on the VT-capped tree path; `off` refuses grammar-constrained requests at admission | `python/sglang/srt/speculative/vt_policy.py:39` |
+
 ## Related variables this fork relies on but did not add
 
 - `PENNY_PLE_BACKEND=nvme` (upstream launcher variable) selects the NVMe reader.
@@ -219,6 +238,7 @@ without an SM120 GPU.
 | `test_sm120_hc_kernels.py` | `HC_MIX_CUDA`, `HC_CN_MIX_FUSE`, `HC_COMBINE_NORM` | FP32 HyperConnection math (the Triton mix meets the same bound); stock grouped RMSNorm |
 | `test_sm120_gdn_ple_kernels.py` | `FUSED_CONV_GDN`, `FUSED_CONV_GDN_NORM`, `PLE_POST_FUSE` | FP64 gated delta rule (stock conv state, bitwise); the model's unfused PLE path |
 | `test_sm120_sparse_verify.py` (CPU + SM120 GPU) | `SPEC_SPARSE_VERIFY`, `SPEC_SPARSE_TOPK`, plus `min_p` verify fix | dense target-only verify (`F.softmax` + `top_k`/`top_p`/`min_p` renorm + `tree_speculative_sampling_target_only`) and non-speculative `Sampler`; fallback triggers, equal-coin paths, and acceptance-rate statistics |
+| `test_sm120_spec_c3.py` | `ADAPTIVE_POLICY`, `ADAPTIVE_STEP_A`, `ADAPTIVE_STEP_B`, `RND_DL_*`, `RND_VT_*`, M = 16 guards | `ConfidenceStepSlot`, `dl_policy`, `vt_policy`, M = 16 dispatch guards (CPU); `dl_kernels`/`vt_kernels` (CUDA) |
 
 Switches that change stream placement, copies or scheduling rather than a
 kernel are covered only by the end-to-end parity suite

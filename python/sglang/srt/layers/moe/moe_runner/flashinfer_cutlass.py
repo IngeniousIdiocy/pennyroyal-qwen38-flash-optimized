@@ -188,6 +188,12 @@ def _run_flashinfer_cutlass(
     topk_output = dispatch_output.topk_output
     topk_weights = topk_output.topk_weights
     topk_ids = topk_output.topk_ids
+    from sglang.srt.speculative.vt_kernels import active_lengths as _vt_active_lengths
+
+    if _vt_active_lengths() is not None:
+        from sglang.srt.speculative.vt_kernels import mask_verify_tail_
+
+        mask_verify_tail_(topk_ids, topk_weights)
     x, x_sf, output_dtype, output_col = _prepare_input(
         dispatch_output, quant_info, runner_config
     )

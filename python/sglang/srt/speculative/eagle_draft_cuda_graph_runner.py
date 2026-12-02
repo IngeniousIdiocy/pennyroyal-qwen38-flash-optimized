@@ -458,13 +458,23 @@ class EAGLEDraftCudaGraphRunner(DecodeCudaGraphRunner):
             output_cache_loc_backup = forward_batch.out_cache_loc
             hidden_states_backup = forward_batch.spec_info.hidden_states
             dsa_topk_indices_backup = forward_batch.spec_info.dsa_topk_indices
+            positions_backup = (
+                forward_batch.positions.clone()
+                if getattr(self.eagle_worker, "_dl_enabled", False)
+                else None
+            )
 
             ret = self.eagle_worker.draft_forward(forward_batch)
 
             forward_batch.out_cache_loc = output_cache_loc_backup
             forward_batch.spec_info.hidden_states = hidden_states_backup
             forward_batch.spec_info.dsa_topk_indices = dsa_topk_indices_backup
-            forward_batch.positions.sub_(self.eagle_worker.speculative_num_steps - 1)
+            if positions_backup is not None:
+                # DL conditional IF bodies skip position increments on early stop;
+                # restore from backup instead of subtracting fixed (steps - 1).
+                forward_batch.positions.copy_(positions_backup)
+            else:
+                forward_batch.positions.sub_(self.eagle_worker.speculative_num_steps - 1)
             return ret
 
         with forward_context(ForwardContext(attn_backend=self.draft_attn_backend)):

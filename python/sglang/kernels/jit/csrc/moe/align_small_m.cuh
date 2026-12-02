@@ -60,12 +60,19 @@ __global__ __launch_bounds__(64) void align_small_m_kernel(
     uint32_t cur_blk = 0;
     uint32_t cur_slot = 0;
     int32_t prev_e = -1;
+    bool has_valid = false;
     for (uint32_t i = 0; i < numel; ++i) {
       int32_t e = s_se[i];
-      if (i == 0) {
+      if (e < 0) {
+        s_blk[i] = UINT16_MAX;
+        s_slot[i] = 0;
+        continue;
+      }
+      if (!has_valid) {
         prev_e = e;
         cur_blk = 0;
         cur_slot = 0;
+        has_valid = true;
       } else if (e != prev_e || cur_slot >= bs) {
         ++cur_blk;
         cur_slot = 0;
@@ -78,7 +85,7 @@ __global__ __launch_bounds__(64) void align_small_m_kernel(
       }
       ++cur_slot;
     }
-    uint32_t total_blks = (numel > 0) ? (cur_blk + 1) : 0;
+    uint32_t total_blks = has_valid ? (cur_blk + 1) : 0;
     s_num_blocks = total_blks;
     params.num_post[0] = static_cast<int32_t>(total_blks * bs);
   }
@@ -91,7 +98,7 @@ __global__ __launch_bounds__(64) void align_small_m_kernel(
   }
   __syncthreads();
 
-  if (tid < numel) {
+  if (tid < numel && s_blk[tid] != UINT16_MAX) {
     params.sorted_ids[static_cast<uint32_t>(s_blk[tid]) * bs + s_slot[tid]] = s_st[tid];
   }
 

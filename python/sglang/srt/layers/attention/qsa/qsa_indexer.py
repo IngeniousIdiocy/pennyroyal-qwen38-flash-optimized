@@ -725,7 +725,7 @@ class QSAIndexer(MultiPlatformOp):
             and self.block_topk == 512
             and self.compress_ratio == 4
             and self.token_topk == 2048
-            and 1 <= q.shape[0] <= 8
+            and 1 <= q.shape[0] <= _qgqa.QSA_SPARSE_GQA_DECODE_MAX_M
         ):
             _qgqa._DEFER_EXPAND_BOX[0] = (
                 block_indices,

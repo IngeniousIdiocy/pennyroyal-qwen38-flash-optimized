@@ -594,9 +594,8 @@ __global__ __launch_bounds__(320) void router_gemv_topk10_fused_128_320t_pdl_ker
     return;
   }
 
-  // Last arriving CTA runs 1 warp per token (kM <= 8 <= 10 warps) in parallel.
-  if (warp_id < static_cast<uint32_t>(kM)) {
-    const uint32_t m = warp_id;
+  // Last arriving CTA runs 1 warp per token (10 warps; loops for kM > 10) in parallel.
+  for (uint32_t m = warp_id; m < static_cast<uint32_t>(kM); m += 10u) {
     const uint4* lrow_u4 = reinterpret_cast<const uint4*>(params.logits_buf + m * 512);
     float v[16];
     float lmax = -1e38f;
@@ -726,7 +725,7 @@ struct RouterGemvTopk10Kernel {
     TensorMatcher({M_, 10}).with_dtype<int32_t>().with_device(device).verify(out_ids);
     TensorMatcher({1}).with_dtype<int32_t>().with_device(device).verify(done_counter);
     const uint32_t M = static_cast<uint32_t>(M_.unwrap());
-    RuntimeCheck(M >= 1 && M <= 8, "M must be in 1..8");
+    RuntimeCheck(M >= 1 && M <= 16, "M must be in 1..16");
     const RouterGemvTopkParams params{
         static_cast<const __nv_bfloat16*>(x.data_ptr()),
         static_cast<const __nv_bfloat16*>(w.data_ptr()),
@@ -746,6 +745,14 @@ struct RouterGemvTopk10Kernel {
         case 6: dispatch_fused<6>(params, dev); break;
         case 7: dispatch_fused<7>(params, dev); break;
         case 8: dispatch_fused<8>(params, dev); break;
+        case 9: dispatch_fused<9>(params, dev); break;
+        case 10: dispatch_fused<10>(params, dev); break;
+        case 11: dispatch_fused<11>(params, dev); break;
+        case 12: dispatch_fused<12>(params, dev); break;
+        case 13: dispatch_fused<13>(params, dev); break;
+        case 14: dispatch_fused<14>(params, dev); break;
+        case 15: dispatch_fused<15>(params, dev); break;
+        case 16: dispatch_fused<16>(params, dev); break;
       }
       return;
     }
@@ -758,6 +765,14 @@ struct RouterGemvTopk10Kernel {
       case 6: dispatch_stage1<6>(params, mode, dev); break;
       case 7: dispatch_stage1<7>(params, mode, dev); break;
       case 8: dispatch_stage1<8>(params, mode, dev); break;
+      case 9: dispatch_stage1<9>(params, mode, dev); break;
+      case 10: dispatch_stage1<10>(params, mode, dev); break;
+      case 11: dispatch_stage1<11>(params, mode, dev); break;
+      case 12: dispatch_stage1<12>(params, mode, dev); break;
+      case 13: dispatch_stage1<13>(params, mode, dev); break;
+      case 14: dispatch_stage1<14>(params, mode, dev); break;
+      case 15: dispatch_stage1<15>(params, mode, dev); break;
+      case 16: dispatch_stage1<16>(params, mode, dev); break;
     }
     if (mode == 1) {
       LaunchKernel(dim3(M), 128, dev).enable_pdl(kUsePDL)(
@@ -780,7 +795,7 @@ struct RouterGemvTopk10Kernel {
     TensorMatcher({512, 2560}).with_dtype<bf16_t>().with_device(device).verify(w);
     TensorMatcher({M_, 512}).with_dtype<fp32_t>().with_device(device).verify(logits_buf);
     const uint32_t M = static_cast<uint32_t>(M_.unwrap());
-    RuntimeCheck(M >= 1 && M <= 8, "M must be in 1..8");
+    RuntimeCheck(M >= 1 && M <= 16, "M must be in 1..16");
     const RouterGemvTopkParams params{
         static_cast<const __nv_bfloat16*>(x.data_ptr()),
         static_cast<const __nv_bfloat16*>(w.data_ptr()),
@@ -800,6 +815,14 @@ struct RouterGemvTopk10Kernel {
       case 6: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<6, kUsePDL>, params); break;
       case 7: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<7, kUsePDL>, params); break;
       case 8: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<8, kUsePDL>, params); break;
+      case 9: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<9, kUsePDL>, params); break;
+      case 10: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<10, kUsePDL>, params); break;
+      case 11: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<11, kUsePDL>, params); break;
+      case 12: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<12, kUsePDL>, params); break;
+      case 13: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<13, kUsePDL>, params); break;
+      case 14: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<14, kUsePDL>, params); break;
+      case 15: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<15, kUsePDL>, params); break;
+      case 16: LaunchKernel(dim3(128), 320, dev).enable_pdl(kUsePDL)(router_gemv_128_320t_pdl_kernel<16, kUsePDL>, params); break;
     }
   }
 };

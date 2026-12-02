@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 def _jit_align_small_m_module() -> Module:
     args = make_cpp_args(is_arch_support_pdl())
     return load_jit(
-        "moe_align_small_m",
+        "moe_align_small_m_v2",
         *args,
         cuda_files=["moe/align_small_m.cuh"],
         cuda_wrappers=[("run", f"AlignSmallMKernel<{args}>::run")],

@@ -435,6 +435,22 @@ class EAGLEDraftExtendCudaGraphRunner(DecodeCudaGraphRunner):
 
             forward_batch.out_cache_loc = output_cache_loc_backup
             forward_batch.spec_info.hidden_states = hidden_states_backup
+            if getattr(self.eagle_worker, "_vt_position0", None) is not None:
+                from sglang.srt.speculative.adaptive_confidence import top1_prob
+
+                # Position 0 belongs to the NEXT chain. Handle both pruned [bs, V]
+                # (MTP_DRAFT_EXTEND_PRUNING=1) and unpruned [bs * req_width, V] logits.
+                logits = ret.next_token_logits
+                if logits.shape[0] == bs:
+                    confidence = top1_prob(logits)
+                else:
+                    row_indices = (
+                        torch.arange(bs, device=logits.device, dtype=torch.int64)
+                        * self.captured_req_width
+                        + (num_accept_tokens.to(torch.int64) - 1)
+                    )
+                    confidence = top1_prob(logits[row_indices])
+                self.eagle_worker._vt_position0[:bs].copy_(confidence)
             return ret
 
         with forward_context(

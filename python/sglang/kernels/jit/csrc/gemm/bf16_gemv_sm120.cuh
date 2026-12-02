@@ -413,7 +413,7 @@ struct Bf16GemvSm120Kernel {
     const uint32_t M = static_cast<uint32_t>(M_.unwrap());
     const uint32_t N = static_cast<uint32_t>(N_.unwrap());
     const uint32_t K = static_cast<uint32_t>(K_.unwrap());
-    RuntimeCheck(M >= 1 && M <= 8, "M must be in 1..8");
+    RuntimeCheck(M >= 1 && M <= 16, "M must be in 1..16");
     RuntimeCheck(K % 256 == 0, "K must be multiple of 256");
 
     if (mode == 0) {
@@ -457,6 +457,14 @@ struct Bf16GemvSm120Kernel {
       case 6: dispatch_m<6>(params, mode, dev); break;
       case 7: dispatch_m<7>(params, mode, dev); break;
       case 8: dispatch_m<8>(params, mode, dev); break;
+      case 9: dispatch_m<9>(params, mode, dev); break;
+      case 10: dispatch_m<10>(params, mode, dev); break;
+      case 11: dispatch_m<11>(params, mode, dev); break;
+      case 12: dispatch_m<12>(params, mode, dev); break;
+      case 13: dispatch_m<13>(params, mode, dev); break;
+      case 14: dispatch_m<14>(params, mode, dev); break;
+      case 15: dispatch_m<15>(params, mode, dev); break;
+      case 16: dispatch_m<16>(params, mode, dev); break;
     }
   }
 };

@@ -1,3 +1,5 @@
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+
 from __future__ import annotations
 
 import torch
@@ -12,9 +14,11 @@ def _draft_topk1_partial_argmax_kernel(
     logits,
     partial_vals,
     partial_indices,
+    partial_sums,
     logits_row_stride,
     vocab_size: tl.constexpr,
     num_splits: tl.constexpr,
+    WRITE_PROB: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     # int64 row base: row * stride overflows int32 once bs * vocab reaches 2^31.
@@ -35,12 +39,16 @@ def _draft_topk1_partial_argmax_kernel(
     out_offset = row * num_splits + split
     tl.store(partial_vals + out_offset, max_val)
     tl.store(partial_indices + out_offset, split * BLOCK + local_index)
+    if WRITE_PROB:
+        # Online-softmax partial: sum over this split of exp(v - m_split).
+        tl.store(partial_sums + out_offset, tl.sum(tl.exp(vals - max_val), axis=0))
 
 
 @triton.jit
 def _draft_topk1_finalize_kernel(
     partial_vals,
     partial_indices,
+    partial_sums,
     hot_token_id_ptr,
     topk_p,
     topk_index,
@@ -48,9 +56,12 @@ def _draft_topk1_finalize_kernel(
     draft_tokens,
     draft_tokens_stride,
     draft_token_column,
+    chain_probs,
+    chain_probs_stride,
     num_splits: tl.constexpr,
     WRITE_DRAFT_TOKEN: tl.constexpr,
     USE_HOT_TOKEN_MAP: tl.constexpr,
+    WRITE_PROB: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
@@ -63,6 +74,16 @@ def _draft_topk1_finalize_kernel(
     )
 
     split = tl.argmax(vals, axis=0)
+    if WRITE_PROB:
+        # p_top1 = exp(M - logsumexp) = 1 / sum_j s_j * exp(m_j - M).
+        m = tl.max(vals, axis=0)
+        sums = tl.load(
+            partial_sums + row * num_splits + offsets, mask=mask, other=0.0
+        )
+        denom = tl.sum(sums * tl.exp(vals - m), axis=0)
+        tl.store(
+            chain_probs + row * chain_probs_stride + draft_token_column, 1.0 / denom
+        )
     index = tl.load(partial_indices + row * num_splits + split).to(tl.int64)
     if USE_HOT_TOKEN_MAP:
         index = tl.load(hot_token_id_ptr + index).to(tl.int64)
@@ -81,6 +102,7 @@ def draft_topk1_postprocess(
     draft_tokens: torch.Tensor | None = None,
     draft_token_column: int = 0,
     hot_token_id: torch.Tensor | None = None,
+    chain_probs: torch.Tensor | None = None,
 ):
     """Argmax draft logits for topk=1 and advance positions.
 
@@ -92,6 +114,10 @@ def draft_topk1_postprocess(
     into ``draft_tokens[:, draft_token_column]``, mutating the caller-owned
     buffer in place. ``topk_p`` is returned as constant 1.0: topk=1 drafting
     is greedy and the chain probabilities are unused downstream.
+
+    If ``chain_probs`` is given, the untempered top-1 softmax probability is
+    additionally written to ``chain_probs[:, draft_token_column]`` via online
+    softmax in the same single pass over logits.
     """
     assert next_token_logits.ndim == 2
     assert next_token_logits.stride(1) == 1
@@ -99,6 +125,14 @@ def draft_topk1_postprocess(
     assert positions.is_contiguous()
     assert positions.shape[0] == next_token_logits.shape[0]
     assert positions.device == next_token_logits.device
+    write_prob = chain_probs is not None
+    if write_prob:
+        assert chain_probs.ndim == 2
+        assert chain_probs.dtype == torch.float32
+        assert chain_probs.device == next_token_logits.device
+        assert chain_probs.shape[0] >= next_token_logits.shape[0]
+        assert chain_probs.stride(1) == 1
+        assert 0 <= draft_token_column < chain_probs.shape[1]
     write_draft_token = draft_tokens is not None
     if write_draft_token:
         assert draft_tokens.ndim == 2
@@ -124,24 +158,33 @@ def draft_topk1_postprocess(
     partial_indices = torch.empty(
         (bs, num_splits), dtype=torch.int32, device=next_token_logits.device
     )
+    partial_sums = (
+        torch.empty(
+            (bs, num_splits), dtype=torch.float32, device=next_token_logits.device
+        )
+        if write_prob
+        else partial_vals
+    )
 
     _draft_topk1_partial_argmax_kernel[(bs, num_splits)](
         next_token_logits,
         partial_vals,
         partial_indices,
+        partial_sums,
         next_token_logits.stride(0),
         vocab_size,
         num_splits,
+        WRITE_PROB=write_prob,
         BLOCK=block,
         num_warps=8,
     )
-    # Dummy operand for the disabled draft-token slot: the pointer must be
-    # valid even though the kernel never dereferences it (gated off by
-    # WRITE_DRAFT_TOKEN).
+    # Dummy operand for disabled optional slots: pointer must be valid even
+    # though the kernel never dereferences it when gated off by constexpr.
     use_hot_map = hot_token_id is not None
     _draft_topk1_finalize_kernel[(bs,)](
         partial_vals,
         partial_indices,
+        partial_sums,
         hot_token_id if use_hot_map else topk_index,
         topk_p,
         topk_index,
@@ -149,9 +192,12 @@ def draft_topk1_postprocess(
         draft_tokens if write_draft_token else topk_index,
         draft_tokens.stride(0) if write_draft_token else 0,
         draft_token_column,
+        chain_probs if write_prob else topk_p,
+        chain_probs.stride(0) if write_prob else 0,
         num_splits,
         WRITE_DRAFT_TOKEN=write_draft_token,
         USE_HOT_TOKEN_MAP=use_hot_map,
+        WRITE_PROB=write_prob,
         BLOCK=triton.next_power_of_2(num_splits),
         num_warps=1,
     )

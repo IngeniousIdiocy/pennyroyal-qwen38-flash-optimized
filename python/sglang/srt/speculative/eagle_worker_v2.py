@@ -60,13 +60,20 @@ from sglang.srt.runtime_context import (
     get_spec,
 )
 from sglang.srt.server_args import ServerArgs
+from sglang.srt.speculative.adaptive_confidence import (
+    ChainTracer,
+    chain_trace_enabled,
+    top1_prob,
+)
 from sglang.srt.speculative.adaptive_runtime_state import (
     AdaptiveController,
     SpecRuntimeState,
     adaptive_target_graph_warmup,
 )
 from sglang.srt.speculative.base_spec_worker import BaseSpecWorker, EagleDraftWorkerBase
+from sglang.srt.speculative.dl_policy import dl_tau
 from sglang.srt.speculative.draft_utils import DraftBackendFactory
+from sglang.srt.speculative.vt_policy import vt_grammar_enabled, vt_tau
 from sglang.srt.speculative.eagle_draft_cuda_graph_runner import (
     EAGLEDraftCudaGraphRunner,
 )
@@ -179,6 +186,12 @@ class EagleDraftWorker(EagleDraftWorkerBase):
         # Args for easy access
         self.device = get_device().device
         self.topk = get_spec().speculative_eagle_topk
+        self._vt_enabled = vt_tau() > 0
+        self._vt_grammar = vt_grammar_enabled() if self._vt_enabled else True
+        self._dl_tau = dl_tau()
+        self._dl_enabled = self._dl_tau > 0
+        if self._vt_enabled and (self.topk != 1 or not _is_cuda):
+            raise ValueError("VT requires CUDA and speculative_eagle_topk=1")
         if get_spec().speculative_use_rejection_sampling:
             assert self.topk == 1, "Chain speculative sampling supports only topk=1"
         self.speculative_num_steps = get_spec().speculative_num_steps
@@ -187,7 +200,47 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             get_spec().speculative_algorithm
         )
 
+        if self._vt_enabled:
+            hf_config = target_worker.model_runner.model_config.hf_config
+            architectures = (
+                getattr(hf_config, "architectures", None)
+                or getattr(
+                    getattr(hf_config, "text_config", None), "architectures", None
+                )
+                or ()
+            )
+            if (
+                "Qwen4ExpForConditionalGeneration" not in architectures
+                or self.speculative_algorithm != SpeculativeAlgorithm.EAGLE
+                or server_args.enable_multi_layer_eagle
+                or getattr(server_args, "enable_lora", False)
+                or get_parallel().tp_size != 1
+                or get_parallel().pp_size != 1
+                or get_parallel().attn_dp_size != 1
+                or server_args.dp_size != 1
+            ):
+                raise ValueError(
+                    "VT requires single-GPU Qwen4ExpForConditionalGeneration, "
+                    "single-layer EAGLE/MTP, and no LoRA"
+                )
+
         self._rebuild_topk1_chain_buffers()
+        if self._dl_enabled:
+            from sglang.srt.speculative.dl_graph import require_conditional_support
+            from sglang.srt.speculative.vt_kernels import length_buffer
+
+            require_conditional_support()
+            graph_cfg = get_exec().graph.cuda_graph_config
+            if (
+                graph_cfg is None
+                or graph_cfg.decode.backend != Backend.FULL
+                or get_exec().features.enable_memory_saver
+            ):
+                raise ValueError("DL requires full CUDA graphs without memory saver")
+            self._dl_lengths = length_buffer(self._vt_conf_buf.device)
+            self._dl_product = torch.ones_like(self._dl_lengths, dtype=torch.float32)
+            self._dl_predicate = torch.zeros(1, dtype=torch.bool, device=self.device)
+            self._dl_forwards = torch.zeros(1, dtype=torch.int32, device=self.device)
 
         # Load draft model weights only.
         if (
@@ -706,6 +759,17 @@ class EagleDraftWorker(EagleDraftWorkerBase):
         ):
             can_run_decode_cuda_graph = False
 
+        if (
+            self._dl_enabled
+            and forward_batch.batch_size == 1
+            and self.speculative_num_steps > 1
+            and not forward_batch.forward_mode.is_idle()
+            and not can_run_decode_cuda_graph
+        ):
+            raise RuntimeError(
+                "DL requires a captured draft graph; eager runtime fallback is forbidden"
+            )
+
         n_inner = self.speculative_num_steps - 1
         canary_outside_ctx = (
             c.with_ops_outside_graph(
@@ -768,6 +832,18 @@ class EagleDraftWorker(EagleDraftWorkerBase):
                     self.draft_forward(forward_batch)
                 )
 
+        if (
+            self._conf_channel is not None
+            and self._chain_conf_buf is not None
+            and not forward_batch.forward_mode.is_idle()
+        ):
+            # Copy before draft-extend overwrites column 0 for the next chain.
+            self._conf_channel.record_chain(
+                self._chain_conf_buf,
+                bs=batch.seq_lens.shape[0],
+                steps=self.speculative_num_steps,
+            )
+
         return build_eagle_verify_input(
             batch,
             draft_input,
@@ -781,7 +857,30 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             num_draft_tokens=self.speculative_num_draft_tokens,
             tree_mask_mode=self.tree_mask_mode,
             device=self.device,
+            **(
+                {"vt_confidence": self._vt_conf_buf}
+                if self._vt_enabled and batch.seq_lens.shape[0] == 1
+                else {}
+            ),
         )
+
+    def _record_position0_confidence(self, next_token_logits: torch.Tensor) -> None:
+        if self._conf_channel is None and self._vt_position0 is None:
+            return
+        self._store_position0_confidence(top1_prob(next_token_logits))
+
+    def _store_position0_confidence(
+        self, p0: torch.Tensor, *, vt_already_written: bool = False
+    ) -> None:
+        if self._vt_position0 is not None and not vt_already_written:
+            if p0.shape[0] > self._vt_position0.shape[0]:
+                raise ValueError("VT position-0 batch exceeds launch dimensions")
+            self._vt_position0[: p0.shape[0]].copy_(p0)
+        if self._conf_channel is not None:
+            self._conf_channel.record_position0(p0)
+            if self._chain_conf_buf is not None:
+                n = min(p0.shape[0], self._chain_conf_buf.shape[0])
+                self._chain_conf_buf[:n, 0].copy_(p0[:n])
 
     def draft_forward(self, forward_batch: ForwardBatch):
         # Parse args
@@ -789,6 +888,7 @@ class EagleDraftWorker(EagleDraftWorkerBase):
         if forward_batch.forward_mode.is_idle():
             return self._draft_forward_idle(forward_batch, spec_info)
 
+        dl_enabled = self._dl_enabled and forward_batch.batch_size == 1
         out_cache_loc = forward_batch.out_cache_loc
         topk_p, topk_index, hidden_states = (
             spec_info.topk_p,
@@ -812,28 +912,85 @@ class EagleDraftWorker(EagleDraftWorkerBase):
         score_list: List[torch.Tensor] = []
         token_list: List[torch.Tensor] = []
         parents_list: List[torch.Tensor] = []
-        if get_spec().speculative_use_rejection_sampling:
-            draft_probs_list: List[torch.Tensor] = [spec_info.draft_probs]
+        use_rs = get_spec().speculative_use_rejection_sampling
+        draft_probs = None
+        draft_probs_list: List[torch.Tensor] = []
+        if use_rs:
+            if dl_enabled:
+                # Preallocate outside conditional IF bodies so skipped steps leave zero rows.
+                draft_probs = torch.zeros(
+                    (
+                        topk_index.shape[0],
+                        self.speculative_num_steps,
+                        spec_info.draft_probs.shape[-1],
+                    ),
+                    dtype=torch.float32,
+                    device=spec_info.draft_probs.device,
+                )
+                draft_probs[:, 0].copy_(spec_info.draft_probs)
+            else:
+                draft_probs_list = [spec_info.draft_probs]
 
         topk1_chain_fits = (
             self.topk == 1
             and topk_index.shape[0] <= self._topk1_parents_prealloc.shape[0]
         )
-        # Materialize the chain directly only when the CUDA kernel can write
-        # every subsequent column. Other topk=1 paths retain the token list and
-        # assemble it with one final cat instead of launching a copy per step.
+        # Materialize the chain directly when CUDA topk1 or DL writes every column.
         draft_tokens_topk1 = None
-        if (
-            topk1_chain_fits
-            and _is_cuda
-            and not get_spec().speculative_use_rejection_sampling
-        ):
+        if topk1_chain_fits and _is_cuda and (dl_enabled or not use_rs):
             draft_tokens_topk1 = torch.empty(
                 (topk_index.shape[0], self.speculative_num_steps),
                 dtype=topk_index.dtype,
                 device=topk_index.device,
             )
             draft_tokens_topk1[:, :1].copy_(topk_index)
+
+        bs = topk_index.shape[0]
+        chain_conf_buf = (
+            self._chain_conf_buf
+            if (
+                draft_tokens_topk1 is not None
+                and self._chain_conf_buf is not None
+                and bs <= self._chain_conf_buf.shape[0]
+                and self.speculative_num_steps <= self._chain_conf_buf.shape[1]
+            )
+            else None
+        )
+        vt_conf_buf = self._vt_conf_buf if forward_batch.batch_size == 1 else None
+        if vt_conf_buf is not None:
+            if (
+                bs > vt_conf_buf.shape[0]
+                or self.speculative_num_steps > vt_conf_buf.shape[1]
+            ):
+                raise ValueError("VT draft exceeds launch confidence dimensions")
+            # Captured into the graph: every replay consumes the latest position-0 p0.
+            vt_conf_buf[:bs, 0].copy_(self._vt_position0[:bs])
+        topk1_conf_buf = vt_conf_buf if vt_conf_buf is not None else chain_conf_buf
+
+        if dl_enabled:
+            from sglang.srt.speculative.dl_graph import conditional_if
+            from sglang.srt.speculative.dl_kernels import advance
+
+            dl_threshold = dl_tau(steps=self.speculative_num_steps)
+            if draft_tokens_topk1 is None or bs != 1:
+                raise ValueError("DL requires materialized topk=1 chains")
+            draft_tokens_topk1[:, 1:].zero_()
+            vt_conf_buf[:, 1:].zero_()
+            if chain_conf_buf is not None:
+                chain_conf_buf[:, 1:].zero_()
+            self._dl_product.fill_(1.0)
+            self._dl_lengths.zero_()
+            self._dl_forwards.zero_()
+            advance(
+                vt_conf_buf[:bs],
+                self._dl_product,
+                self._dl_lengths,
+                self._dl_predicate,
+                self._dl_forwards,
+                0,
+                self.speculative_num_steps,
+                dl_threshold,
+            )
 
         # Forward multiple steps
         scores = None
@@ -844,7 +1001,7 @@ class EagleDraftWorker(EagleDraftWorkerBase):
         ):
             for i in range(self.speculative_num_steps):
                 if draft_tokens_topk1 is not None:
-                    input_ids = topk_index.flatten()
+                    input_ids = draft_tokens_topk1[:, i]
                 else:
                     input_ids, hidden_states, scores, tree_info = select_top_k_tokens(
                         i, topk_p, topk_index, hidden_states, scores, self.topk
@@ -856,87 +1013,118 @@ class EagleDraftWorker(EagleDraftWorkerBase):
                 if i == self.speculative_num_steps - 1:
                     break
 
-                forward_batch.input_ids = input_ids
-                # Qwen3-MoE MTP uses a fused RoPE + KV-store path whose cache_loc
-                # argument must be contiguous.
-                if (
-                    self.draft_runner.model_config.hf_config.architectures[0]
-                    == "Qwen3MoeForCausalLMMTP"
-                ):
-                    out_cache_loc = out_cache_loc.contiguous()
-                forward_batch.out_cache_loc = out_cache_loc[i]
-                spec_info.hidden_states = hidden_states
-
-                canary_index_ctx = (
-                    c.with_active_single_forward_manager(i)
-                    if (c := self.draft_runner.canary_manager) is not None
-                    else contextlib.nullcontext()
-                )
                 with (
-                    forward_context(
-                        ForwardContext(
-                            attn_backend=self.draft_attn_backend.attn_backends[i]
-                        )
-                    ),
-                    canary_index_ctx,
+                    conditional_if(self._dl_predicate)
+                    if dl_enabled
+                    else contextlib.nullcontext()
                 ):
-                    logits_output = self.draft_runner.forward(
-                        forward_batch
-                    ).logits_output
-                maybe_detect_nan(
-                    logits_output.next_token_logits, f"draft_forward step {i}"
-                )
-                maybe_detect_inf(
-                    logits_output.next_token_logits, f"draft_forward step {i}"
-                )
-                mapped_in_topk1 = False
-                if get_spec().speculative_use_rejection_sampling:
-                    probs, topk_p, topk_index = sample_draft_proposal(
-                        logits_output.next_token_logits,
-                        forward_batch.sampling_info.temperatures,
-                    )
-                    draft_probs_list.append(probs)
-                    forward_batch.positions.add_(1)
-                elif self.topk == 1 and not _is_hip:
-                    if _is_cuda:
-                        mapped_in_topk1 = self.hot_token_id is not None
-                        topk_p, topk_index = draft_topk1_postprocess(
-                            logits_output.next_token_logits,
-                            forward_batch.positions,
-                            draft_tokens_topk1,
-                            i + 1,
-                            hot_token_id=self.hot_token_id,
-                        )
-                    else:
-                        topk_index = torch.argmax(
-                            logits_output.next_token_logits, dim=-1, keepdim=True
-                        )
-                        topk_p = torch.ones_like(topk_index, dtype=torch.float32)
-                        forward_batch.positions.add_(1)
-                else:
-                    probs = renorm_draft_probs(
-                        logits_output.next_token_logits,
-                        forward_batch.sampling_info,
-                        get_spec().speculative_use_rejection_sampling,
-                    )
-                    topk_p, topk_index = fast_topk(probs, self.topk, dim=-1)
-                    forward_batch.positions.add_(1)
-                if not mapped_in_topk1:
-                    maybe_detect_oob(
-                        topk_index,
-                        0,
-                        logits_output.next_token_logits.shape[-1],
-                        f"draft_forward step {i}: topk_index OOB vs vocab_size={logits_output.next_token_logits.shape[-1]}",
-                    )
-                    if self.hot_token_id is not None:
-                        topk_index = self.hot_token_id[topk_index]
-                hidden_states = logits_output.hidden_states
+                    forward_batch.input_ids = input_ids
+                    # Qwen3-MoE MTP uses a fused RoPE + KV-store path whose cache_loc
+                    # argument must be contiguous.
+                    if (
+                        self.draft_runner.model_config.hf_config.architectures[0]
+                        == "Qwen3MoeForCausalLMMTP"
+                    ):
+                        out_cache_loc = out_cache_loc.contiguous()
+                    forward_batch.out_cache_loc = out_cache_loc[i]
+                    spec_info.hidden_states = hidden_states
 
-        draft_probs = (
-            torch.stack(draft_probs_list, dim=1)
-            if get_spec().speculative_use_rejection_sampling
-            else None
-        )
+                    canary_index_ctx = (
+                        c.with_active_single_forward_manager(i)
+                        if (c := self.draft_runner.canary_manager) is not None
+                        else contextlib.nullcontext()
+                    )
+                    with (
+                        forward_context(
+                            ForwardContext(
+                                attn_backend=self.draft_attn_backend.attn_backends[i]
+                            )
+                        ),
+                        canary_index_ctx,
+                    ):
+                        logits_output = self.draft_runner.forward(
+                            forward_batch
+                        ).logits_output
+                    maybe_detect_nan(
+                        logits_output.next_token_logits, f"draft_forward step {i}"
+                    )
+                    maybe_detect_inf(
+                        logits_output.next_token_logits, f"draft_forward step {i}"
+                    )
+                    if vt_conf_buf is not None and use_rs:
+                        vt_conf_buf[:bs, i + 1].copy_(
+                            top1_prob(logits_output.next_token_logits)
+                        )
+                        if chain_conf_buf is not None:
+                            chain_conf_buf[:bs, i + 1].copy_(
+                                vt_conf_buf[:bs, i + 1]
+                            )
+                    mapped_in_topk1 = False
+                    if use_rs:
+                        probs, topk_p, topk_index = sample_draft_proposal(
+                            logits_output.next_token_logits,
+                            forward_batch.sampling_info.temperatures,
+                        )
+                        if dl_enabled:
+                            draft_probs[:, i + 1].copy_(probs)
+                        else:
+                            draft_probs_list.append(probs)
+                        forward_batch.positions.add_(1)
+                    elif self.topk == 1 and not _is_hip:
+                        if _is_cuda:
+                            mapped_in_topk1 = self.hot_token_id is not None
+                            topk_p, topk_index = draft_topk1_postprocess(
+                                logits_output.next_token_logits,
+                                forward_batch.positions,
+                                draft_tokens_topk1,
+                                i + 1,
+                                hot_token_id=self.hot_token_id,
+                                chain_probs=topk1_conf_buf,
+                            )
+                            if vt_conf_buf is not None and chain_conf_buf is not None:
+                                chain_conf_buf[:bs, i + 1].copy_(
+                                    vt_conf_buf[:bs, i + 1]
+                                )
+                        else:
+                            topk_index = torch.argmax(
+                                logits_output.next_token_logits, dim=-1, keepdim=True
+                            )
+                            topk_p = torch.ones_like(topk_index, dtype=torch.float32)
+                            forward_batch.positions.add_(1)
+                    else:
+                        probs = renorm_draft_probs(
+                            logits_output.next_token_logits,
+                            forward_batch.sampling_info,
+                            use_rs,
+                        )
+                        topk_p, topk_index = fast_topk(probs, self.topk, dim=-1)
+                        forward_batch.positions.add_(1)
+                    if not mapped_in_topk1:
+                        maybe_detect_oob(
+                            topk_index,
+                            0,
+                            logits_output.next_token_logits.shape[-1],
+                            f"draft_forward step {i}: topk_index OOB vs vocab_size={logits_output.next_token_logits.shape[-1]}",
+                        )
+                        if self.hot_token_id is not None:
+                            topk_index = self.hot_token_id[topk_index]
+                        if dl_enabled and draft_tokens_topk1 is not None and use_rs:
+                            draft_tokens_topk1[:, i + 1].copy_(topk_index.flatten())
+                    hidden_states = logits_output.hidden_states
+                    if dl_enabled:
+                        advance(
+                            vt_conf_buf[:bs],
+                            self._dl_product,
+                            self._dl_lengths,
+                            self._dl_predicate,
+                            self._dl_forwards,
+                            i + 1,
+                            self.speculative_num_steps,
+                            dl_threshold,
+                        )
+
+        if use_rs and draft_probs is None:
+            draft_probs = torch.stack(draft_probs_list, dim=1)
 
         # Organize the results
         if draft_tokens_topk1 is not None:
@@ -1080,6 +1268,8 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             logits_output = self.draft_runner.forward(forward_batch).logits_output
         maybe_detect_nan(logits_output.next_token_logits, "draft_extend_for_prefill")
         maybe_detect_inf(logits_output.next_token_logits, "draft_extend_for_prefill")
+        if not batch.forward_mode.is_idle():
+            self._record_position0_confidence(logits_output.next_token_logits)
 
         prefill_dsa_topk = None
         if seed_from_extend:
@@ -1237,6 +1427,14 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             draft_logits_output.hidden_states = draft_logits_output.hidden_states[
                 select_index
             ]
+        # Position-0 confidence for C1 adaptive policy and VT/DL next-step chain.
+        if can_run_decode_cuda_graph and self._vt_position0 is not None:
+            self._store_position0_confidence(
+                self._vt_position0[: select_index.shape[0]],
+                vt_already_written=True,
+            )
+        else:
+            self._record_position0_confidence(draft_logits_output.next_token_logits)
         # The draft-extend graph only anchors full logits; selected-row topk is
         # owned by the worker for both graph and eager paths.
         if get_spec().speculative_use_rejection_sampling:
@@ -1320,6 +1518,14 @@ class EAGLEWorkerV2(BaseSpecWorker):
             target_worker,
         )
 
+        # C1 offline trace (SGLANG_ADAPTIVE_TRACE=<path>), debug only.
+        self._chain_tracer: Optional[ChainTracer] = None
+        if chain_trace_enabled():
+            self._chain_tracer = ChainTracer(
+                envs.SGLANG_ADAPTIVE_TRACE.get()
+                + f".rank{getattr(self, 'tp_rank', 0)}"
+            )
+
         # Adaptive speculative
         self.adaptive_controller: Optional[AdaptiveController] = None
         if get_spec().speculative_adaptive:
@@ -1381,6 +1587,25 @@ class EAGLEWorkerV2(BaseSpecWorker):
             self._draft_worker.draft_extend_attn_backend
             or self._draft_worker.draft_runner.attn_backend,
         )
+
+    def validate_dl_length_storage(self) -> None:
+        dw = self._draft_worker
+        if not dw._dl_enabled:
+            return
+        from sglang.srt.speculative.vt_kernels import (
+            assert_shared_length_storage,
+            length_buffer,
+        )
+
+        target_lengths = [
+            module._vt_lengths
+            for module in self._target_worker.model_runner.model.modules()
+            if getattr(module, "_vt_lengths", None) is not None
+        ]
+        if not target_lengths:
+            raise RuntimeError("DL target has no registered length storage")
+        sampler_lengths = length_buffer(dw._vt_conf_buf.device)
+        assert_shared_length_storage(dw._dl_lengths, sampler_lengths, *target_lengths)
 
     def init_cuda_graphs(self):
         super().init_cuda_graphs()
@@ -1631,14 +1856,32 @@ class EAGLEWorkerV2(BaseSpecWorker):
     def on_verify_complete_cpu(
         self, num_correct_drafts_per_req: list[int], batch_size: int = 0
     ) -> None:
+        if self._chain_tracer is not None:
+            channel = self.draft_worker._conf_channel
+            popped = channel.pop_chain() if channel is not None else None
+            chain, steps = popped if popped is not None else (None, 0)
+            self._chain_tracer.write(
+                steps=steps,
+                bs=batch_size,
+                chain=chain,
+                accepted=num_correct_drafts_per_req,
+            )
         if self.adaptive_controller is not None:
             self.adaptive_controller.on_verify_complete(
                 num_correct_drafts_per_req, batch_size=batch_size
             )
 
     def activate_step_by_batch(self, batch_size: int) -> None:
-        if self.adaptive_controller is not None:
-            self.adaptive_controller.activate_step_by_batch(batch_size)
+        if self.adaptive_controller is None:
+            return
+        # The confidence of the chain about to be drafted was staged during the
+        # previous iteration's draft-extend, so this event is already complete.
+        channel = self.draft_worker._conf_channel
+        if channel is not None:
+            confidences = channel.latest_position0()
+            if confidences:
+                self.adaptive_controller.observe_confidence(confidences, batch_size)
+        self.adaptive_controller.activate_step_by_batch(batch_size)
 
     # -- Adaptive speculative decoding protocol --
 

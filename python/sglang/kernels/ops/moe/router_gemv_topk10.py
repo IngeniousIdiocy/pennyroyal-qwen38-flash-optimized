@@ -30,7 +30,7 @@ def router_gemv_topk10_enabled() -> bool:
 def _jit_router_gemv_topk10_module() -> Module:
     args = make_cpp_args(is_arch_support_pdl())
     return load_jit(
-        "router_gemv_topk10_earlypdl_v2_sm120",
+        "router_gemv_topk10_earlypdl_v3_sm120",
         *args,
         cuda_files=["moe/router_gemv_topk10_sm120.cuh"],
         cuda_wrappers=[

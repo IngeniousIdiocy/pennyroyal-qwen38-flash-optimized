@@ -2360,6 +2360,10 @@ class ServerArgs:
         "Path to a JSON config file for adaptive speculative decoding tuning knobs.",
         NS("spec"),
     ] = None
+    # HOSTW reserves a larger launch width without changing the policy seed.
+    _speculative_adaptive_initial_steps: A[
+        Optional[int], Arg(no_cli=True, resolvable=True), NS("spec")
+    ] = None
 
     # Decoupled speculative decoding: draft and verify run as
     # separate engines, currently connected by a ZMQ IPC mesh.
