@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import gc
 import mmap
 import os
@@ -36,6 +38,29 @@ from .cuda_signal import StreamHostSignal
 # Staging capacity scales with element size while preserving 4 slots for overlap.
 _STAGING_MIB = 32
 _STAGING_SLOTS = 4
+_RAM_DIRECT_ALIGN = 4096
+_RAM_DIRECT_CHUNK_BYTES = 16 * 1024 * 1024
+_LIBC_PREAD = None
+_LIBC_PREAD_LOCK = threading.Lock()
+
+
+def _get_libc_pread():
+    global _LIBC_PREAD
+    if _LIBC_PREAD is not None:
+        return _LIBC_PREAD
+    with _LIBC_PREAD_LOCK:
+        if _LIBC_PREAD is None:
+            libc = ctypes.CDLL(None, use_errno=True)
+            pread = libc.pread
+            pread.argtypes = (
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_size_t,
+                ctypes.c_int64,
+            )
+            pread.restype = ctypes.c_ssize_t
+            _LIBC_PREAD = pread
+        return _LIBC_PREAD
 
 
 @triton.jit
@@ -199,6 +224,8 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
         self._tp_end = int(tp_end)
         self._local_rows = int(tp_end - tp_start)
         self._ram_table_enabled = ram_table_enabled(config)
+        self._ram_direct_read = envs.SGLANG_SSD_STREAM_RAM_DIRECT_READ.get()
+        self._ram_read_threads = max(1, envs.SGLANG_SSD_STREAM_RAM_READ_THREADS.get())
         self._ram_hugepage = envs.SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES.get()
         spin_poll = envs.SGLANG_SSD_STREAM_STAGING_SPIN_POLL.get()
         self._spin_poll = self._ram_table_enabled if spin_poll is None else spin_poll
@@ -370,6 +397,217 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             f"VmHWM={vm_hwm:.2f}GiB"
         )
 
+    def _load_ram_table_direct(
+        self,
+        buf: mmap.mmap,
+        mv: memoryview,
+        file_offset: int,
+        local_nbytes: int,
+    ) -> int | None:
+        """Load the RAM table with multi-threaded O_DIRECT pread into buf.
+
+        Returns the worker thread count on success, or None when O_DIRECT is
+        disabled, unsupported on this OS/filesystem, or alignment requirements
+        are not met (caller falls back to buffered readinto).
+        """
+        if not self._ram_direct_read or not hasattr(os, "O_DIRECT"):
+            return None
+        aligned_bytes = (local_nbytes // _RAM_DIRECT_ALIGN) * _RAM_DIRECT_ALIGN
+        if aligned_bytes <= 0 or (file_offset % _RAM_DIRECT_ALIGN) != 0:
+            return None
+
+        c_first = ctypes.c_char.from_buffer(buf)
+        try:
+            base_ptr = ctypes.addressof(c_first)
+            if (base_ptr % _RAM_DIRECT_ALIGN) != 0:
+                return None
+
+            try:
+                pread_fn = _get_libc_pread()
+            except (OSError, AttributeError) as exc:
+                logger.warning(
+                    "SSD Stream RAM table: libc.pread unavailable (%s); "
+                    "falling back to buffered read",
+                    exc,
+                )
+                return None
+
+            try:
+                direct_fd = os.open(self.backing_path, os.O_RDONLY | os.O_DIRECT)
+            except OSError as exc:
+                logger.warning(
+                    "SSD Stream RAM table: O_DIRECT open failed (%s); "
+                    "falling back to buffered read",
+                    exc,
+                )
+                return None
+
+            num_threads = min(
+                self._ram_read_threads,
+                max(1, aligned_bytes // _RAM_DIRECT_CHUNK_BYTES),
+            )
+            total_blocks = aligned_bytes // _RAM_DIRECT_ALIGN
+            ranges = []
+            for idx in range(num_threads):
+                b0 = (total_blocks * idx) // num_threads
+                b1 = (total_blocks * (idx + 1)) // num_threads
+                if b1 > b0:
+                    ranges.append((b0 * _RAM_DIRECT_ALIGN, b1 * _RAM_DIRECT_ALIGN))
+
+            stop_event = threading.Event()
+
+            def _read_range(range_start: int, range_end: int) -> None:
+                pos = range_start
+                while pos < range_end and not stop_event.is_set():
+                    req = min(_RAM_DIRECT_CHUNK_BYTES, range_end - pos)
+                    got = 0
+                    while got < req and not stop_event.is_set():
+                        n = pread_fn(
+                            direct_fd,
+                            ctypes.c_void_p(base_ptr + pos + got),
+                            req - got,
+                            file_offset + pos + got,
+                        )
+                        if n < 0:
+                            err = ctypes.get_errno()
+                            if err == errno.EINTR:
+                                continue
+                            stop_event.set()
+                            raise OSError(err, os.strerror(err))
+                        if n == 0:
+                            stop_event.set()
+                            raise EOFError(
+                                f"unexpected EOF reading PLE RAM table at "
+                                f"{pos + got}/{local_nbytes}"
+                            )
+                        got += n
+                        if got < req and (n % _RAM_DIRECT_ALIGN) != 0:
+                            stop_event.set()
+                            raise OSError(
+                                errno.EINVAL,
+                                "unaligned short O_DIRECT read in PLE RAM table",
+                            )
+                    pos += req
+
+            try:
+                if len(ranges) == 1:
+                    _read_range(*ranges[0])
+                else:
+                    first_error: BaseException | None = None
+                    with ThreadPoolExecutor(
+                        max_workers=len(ranges),
+                        thread_name_prefix="ssd-ram-direct",
+                    ) as pool:
+                        futures = [pool.submit(_read_range, s, e) for s, e in ranges]
+                        for future in futures:
+                            try:
+                                future.result()
+                            except BaseException as exc:
+                                stop_event.set()
+                                if first_error is None or (
+                                    not isinstance(first_error, EOFError)
+                                    and isinstance(exc, EOFError)
+                                ):
+                                    first_error = exc
+                    if first_error is not None:
+                        raise first_error
+            except OSError as exc:
+                logger.warning(
+                    "SSD Stream RAM table: O_DIRECT pread failed (%s); "
+                    "falling back to buffered read",
+                    exc,
+                )
+                return None
+            finally:
+                os.close(direct_fd)
+
+            tail_bytes = local_nbytes - aligned_bytes
+            if tail_bytes > 0:
+                tail_fd = os.open(self.backing_path, os.O_RDONLY)
+                try:
+                    got = 0
+                    while got < tail_bytes:
+                        chunk = os.pread(
+                            tail_fd,
+                            tail_bytes - got,
+                            file_offset + aligned_bytes + got,
+                        )
+                        if not chunk:
+                            raise EOFError(
+                                f"unexpected EOF reading PLE RAM table tail at "
+                                f"{aligned_bytes + got}/{local_nbytes}"
+                            )
+                        end = aligned_bytes + got + len(chunk)
+                        mv[aligned_bytes + got : end] = chunk
+                        got += len(chunk)
+                finally:
+                    os.close(tail_fd)
+
+            return len(ranges)
+        finally:
+            del c_first
+
+    def _load_ram_table_buffered(
+        self, mv: memoryview, file_offset: int, local_nbytes: int
+    ) -> None:
+        chunk_bytes = 64 * 1024 * 1024
+        drop_interval = 256 * 1024 * 1024
+        last_drop_off = file_offset
+        fd = os.open(self.backing_path, os.O_RDONLY)
+        try:
+            if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_SEQUENTIAL"):
+                try:
+                    os.posix_fadvise(
+                        fd, file_offset, local_nbytes, os.POSIX_FADV_SEQUENTIAL
+                    )
+                except OSError:
+                    pass
+            os.lseek(fd, file_offset, os.SEEK_SET)
+            with os.fdopen(fd, "rb", buffering=0) as f:
+                fd = -1
+                pos = 0
+                while pos < local_nbytes:
+                    end = min(pos + chunk_bytes, local_nbytes)
+                    n = f.readinto(mv[pos:end])
+                    if not n:
+                        raise EOFError(
+                            f"unexpected EOF reading PLE RAM table at {pos}/{local_nbytes}"
+                        )
+                    pos += n
+                    cur_file_off = file_offset + pos
+                    if (
+                        hasattr(os, "posix_fadvise")
+                        and hasattr(os, "POSIX_FADV_DONTNEED")
+                        and (cur_file_off - last_drop_off) >= drop_interval
+                    ):
+                        try:
+                            os.posix_fadvise(
+                                f.fileno(),
+                                last_drop_off,
+                                cur_file_off - last_drop_off,
+                                os.POSIX_FADV_DONTNEED,
+                            )
+                        except OSError:
+                            pass
+                        last_drop_off = cur_file_off
+                if (
+                    hasattr(os, "posix_fadvise")
+                    and hasattr(os, "POSIX_FADV_DONTNEED")
+                    and (file_offset + pos) > last_drop_off
+                ):
+                    try:
+                        os.posix_fadvise(
+                            f.fileno(),
+                            last_drop_off,
+                            (file_offset + pos) - last_drop_off,
+                            os.POSIX_FADV_DONTNEED,
+                        )
+                    except OSError:
+                        pass
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
     def _ensure_ram_table_loaded(self) -> None:
         if self._ram_loaded or not self._ram_table_enabled:
             return
@@ -380,9 +618,12 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             local_nbytes = self._local_rows * self._row_nbytes
             file_offset = (self._tp_start - self._table_row_start) * self._row_nbytes
             logger.info(
-                "SSD Stream RAM table: deferred load begin (%.2f GiB, hugepage=%s) [%s]",
+                "SSD Stream RAM table: deferred load begin (%.2f GiB, hugepage=%s, "
+                "direct_read=%s, threads=%d) [%s]",
                 local_nbytes / 1024**3,
                 self._ram_hugepage,
+                self._ram_direct_read,
+                self._ram_read_threads,
                 self._mem_snapshot(),
             )
             t0 = time.perf_counter()
@@ -397,63 +638,19 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
                     buf.madvise(mmap.MADV_HUGEPAGE)
                 except OSError as exc:
                     logger.warning("SSD Stream RAM table: MADV_HUGEPAGE failed: %s", exc)
-            mv = memoryview(buf)
-            chunk_bytes = 64 * 1024 * 1024
-            drop_interval = 256 * 1024 * 1024
-            last_drop_off = file_offset
-            fd = os.open(self.backing_path, os.O_RDONLY)
             try:
-                if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_SEQUENTIAL"):
-                    try:
-                        os.posix_fadvise(fd, file_offset, local_nbytes, os.POSIX_FADV_SEQUENTIAL)
-                    except OSError:
-                        pass
-                os.lseek(fd, file_offset, os.SEEK_SET)
-                with os.fdopen(fd, "rb", buffering=0) as f:
-                    fd = -1
-                    pos = 0
-                    while pos < local_nbytes:
-                        end = min(pos + chunk_bytes, local_nbytes)
-                        n = f.readinto(mv[pos:end])
-                        if not n:
-                            raise EOFError(
-                                f"unexpected EOF reading PLE RAM table at {pos}/{local_nbytes}"
-                            )
-                        pos += n
-                        cur_file_off = file_offset + pos
-                        if (
-                            hasattr(os, "posix_fadvise")
-                            and hasattr(os, "POSIX_FADV_DONTNEED")
-                            and (cur_file_off - last_drop_off) >= drop_interval
-                        ):
-                            try:
-                                os.posix_fadvise(
-                                    f.fileno(),
-                                    last_drop_off,
-                                    cur_file_off - last_drop_off,
-                                    os.POSIX_FADV_DONTNEED,
-                                )
-                            except OSError:
-                                pass
-                            last_drop_off = cur_file_off
-                    if (
-                        hasattr(os, "posix_fadvise")
-                        and hasattr(os, "POSIX_FADV_DONTNEED")
-                        and (file_offset + pos) > last_drop_off
-                    ):
-                        try:
-                            os.posix_fadvise(
-                                f.fileno(),
-                                last_drop_off,
-                                (file_offset + pos) - last_drop_off,
-                                os.POSIX_FADV_DONTNEED,
-                            )
-                        except OSError:
-                            pass
-            finally:
-                mv.release()
-                if fd >= 0:
-                    os.close(fd)
+                with memoryview(buf) as mv:
+                    direct_threads = self._load_ram_table_direct(
+                        buf, mv, file_offset, local_nbytes
+                    )
+                    if direct_threads is not None:
+                        load_mode = f"direct({direct_threads}T)"
+                    else:
+                        self._load_ram_table_buffered(mv, file_offset, local_nbytes)
+                        load_mode = "buffered"
+            except BaseException:
+                buf.close()
+                raise
             self._ram_mmap = buf
             self._ram_view = np.frombuffer(buf, dtype=np.uint8).reshape(
                 self._local_rows, self._row_nbytes
@@ -463,10 +660,11 @@ class SSDStreamEmbedding(VocabParallelEmbedding):
             self._reader = None
             elapsed = time.perf_counter() - t0
             logger.info(
-                "SSD Stream RAM table: loaded %.2f GiB in %.2fs (%.2f GB/s) [%s]",
+                "SSD Stream RAM table: loaded %.2f GiB in %.2fs (%.2f GB/s, mode=%s) [%s]",
                 local_nbytes / 1024**3,
                 elapsed,
                 (local_nbytes / 1e9) / max(elapsed, 1e-6),
+                load_mode,
                 self._mem_snapshot(),
             )
 

@@ -1,3 +1,5 @@
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+#
 # Copyright 2023-2024 SGLang Team
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,6 +18,7 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 import inspect
 import logging
 import time
@@ -289,6 +292,26 @@ def resolve_draft_attention_backend(
     if not is_draft_worker:
         return None
     return draft_attention_backend or get_spec().speculative_draft_attention_backend
+
+
+def _boot_gc_setup():
+    """At target load begin (draft loads skip this).
+
+    SGLANG_LOAD_GC_FREEZE=1 moves the objects alive now (imports, tokenizer, ...) to the
+    permanent generation, so full GC passes and explicit gc.collect() calls during the
+    load and first graph capture walk only newer objects. CUDA graph capture's
+    freeze_gc() unfreezes everything on exit, so serving runs with the same GC as before.
+    """
+    if envs.SGLANG_LOAD_GC_FREEZE.get():
+        before = gc.get_freeze_count()
+        tic = time.perf_counter()
+        gc.freeze()
+        logger.info(
+            "Load GC freeze: frozen objects %d -> %d (%.3f s)",
+            before,
+            gc.get_freeze_count(),
+            time.perf_counter() - tic,
+        )
 
 
 class ModelRunner:
@@ -1131,6 +1154,8 @@ class ModelRunner:
         logger.info(
             f"Load weight begin. avail mem={get_available_gpu_memory(self.device, self.gpu_id):.2f} GB"
         )
+        if not self.is_draft_worker:
+            _boot_gc_setup()
 
         # This can reduce thread conflicts and speed up weight loading.
         if self.device != "cpu":

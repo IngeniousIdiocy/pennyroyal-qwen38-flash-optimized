@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+
 """Inference-only Qwen4-Exp MTP speculative decoding."""
 
 import copy
@@ -19,7 +22,11 @@ from sglang.srt.layers.logits_processor import LogitsProcessor
 from sglang.srt.layers.quantization.base_config import QuantizationConfig
 from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
-from sglang.srt.models.qwen3_5_mtp import Qwen3_5ForCausalLMMTP, _mtp_quant_config
+from sglang.srt.models.qwen3_5_mtp import (
+    Qwen3_5ForCausalLMMTP,
+    _is_mtp_checkpoint_weight,
+    _mtp_quant_config,
+)
 from sglang.srt.models.qwen4_exp import Qwen4ExpModel
 from sglang.srt.runtime_context import get_model, get_parallel
 from sglang.srt.utils import add_prefix, is_npu
@@ -144,6 +151,11 @@ class Qwen4ExpForCausalLMMTP(Qwen3_5ForCausalLMMTP):
             use_attn_tp_group=get_parallel().config.enable_dp_lm_head,
         )
         self.logits_processor = LogitsProcessor(config)
+
+    def accepts_mtp_checkpoint_weight(self, name: str) -> bool:
+        # The KV-scale mapper changes projection suffixes only. It cannot
+        # change either name check used here and in Qwen3_5ForCausalLMMTP.load_weights.
+        return _is_mtp_checkpoint_weight(name)
 
     def _init_pre_fc_norms(self, config: PretrainedConfig) -> None:
         self.pre_fc_norm_embedding = GemmaRMSNorm(

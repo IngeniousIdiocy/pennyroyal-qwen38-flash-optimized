@@ -1,3 +1,5 @@
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+#
 # Copyright 2023-2024 SGLang Team
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -280,6 +282,9 @@ from sglang.srt.model_executor.cuda_graph_config import (
     clear_adaptive_launch_capture_scope,
 )
 from sglang.srt.model_executor.forward_batch_info import PPProxyTensors
+from sglang.srt.model_executor.runner.base_cuda_graph_runner import (
+    graph_capture_gc_phase,
+)
 from sglang.srt.model_loader.utils import get_resolved_model_impl
 from sglang.srt.multiplex.multiplexing_mixin import SchedulerMultiplexMixin
 from sglang.srt.observability.metrics_collector import SchedulerMetricsCollector
@@ -1038,9 +1043,10 @@ class Scheduler(
         try:
             if prepare is not None:
                 prepare()
-            self.tp_worker.init_cuda_graphs()
-            if self.draft_worker is not None:
-                self.draft_worker.init_cuda_graphs()
+            with graph_capture_gc_phase():
+                self.tp_worker.init_cuda_graphs()
+                if self.draft_worker is not None:
+                    self.draft_worker.init_cuda_graphs()
         finally:
             clear_adaptive_launch_capture_scope()
 

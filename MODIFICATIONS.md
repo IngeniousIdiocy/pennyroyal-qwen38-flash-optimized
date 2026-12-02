@@ -56,8 +56,23 @@ it under `kernels/ops/`. Each wrapper has an on/off switch documented in
 Penny Royal v3.1.7 shipped `sglang-ssd-stream` 0.2.0+pennyroyal2. This fork
 ships 0.2.0+pennyroyal2.sm120opt1:
 
-- `ssd_stream/src/sglang_ssd_stream/backend.py`, `qwen4.py`: optional host-RAM PLE table, spin-poll staging, CUDA-graph overlap of PLE staging, draft-prefix prefetch; switches read through `envs`.
+- `ssd_stream/src/sglang_ssd_stream/backend.py`, `qwen4.py`: optional host-RAM PLE table (with multi-threaded `O_DIRECT` `pread` loading and buffered fallback), spin-poll staging, CUDA-graph overlap of PLE staging, draft-prefix prefetch; switches read through `envs`.
 - `ssd_stream/src/sglang_ssd_stream/config.py`: `ram_table_enabled()`, the automatic RAM-table decision (MemAvailable and cgroup v2 headroom).
 - New: `ssd_stream/src/sglang_ssd_stream/cuda_signal.py` (host-mapped ready signal), `qwen4_lookup.py` (PLE row lookup).
 - Version bump: `ssd_stream/Cargo.toml`, `ssd_stream/pyproject.toml`, `ssd_stream/src/sglang_ssd_stream/__init__.py`, `ssd_stream/tests/test_pennyroyal.py`; tests for the RAM-table decision in `ssd_stream/tests/test_config.py`.
 - `README.md`, `ssd_stream/NOTICE`: describe these changes.
+
+## Startup and weight-loading optimizations (Group A)
+
+Ported from `aiueo52/sglang-rtxpro6000` (`flash-next-fast`, commit `b3048f436`, Apache License 2.0) and extended for `sglang-ssd-stream`:
+
+- New: `srt/model_loader/moe_bulk_loader.py` (`BulkPlan`, `BulkLoader`, Triton byte-scatter loader for serialized ModelOpt NVFP4 MoE expert parameters over `O_DIRECT` extents); `test/registered/jit/sm120/test_sm120_startup_loader.py` (CPU unit tests).
+- `srt/model_loader/weight_utils.py`: `resolve_safetensors_files` with `weight_name_filter`, `keys_by_file` + `SafetensorsReadStats` across the safetensors iterators, and `_WeightDirectReadHandle` / `_direct_read_safetensors_weights` (`O_DIRECT` + `preadv` reader with mmap fallback).
+- `srt/model_loader/loader.py`: `Source.mtp_weight_name_filter`, `ResolvedSource.keys_by_file`, `_resolve_source`, MTP CUDA pre/post-release, `_prepare_bulk_load`, `load_model` bulk-load wiring, and optional `SGLANG_LOAD_CHECKSUM` verification.
+- `srt/models/qwen3_5_mtp.py`, `srt/models/qwen4_exp_mtp.py`: `_is_mtp_checkpoint_weight` and `Qwen4ExpForCausalLMMTP.accepts_mtp_checkpoint_weight`.
+- `srt/models/qwen4_exp.py`: `_ExpertMapIndex` (`SGLANG_EXPERT_MAP_INDEX`) and `_bulk_expert_weight_router` for `Qwen4ExpForConditionalGeneration`.
+- `srt/layers/quantization/utils.py`: on-device `swizzle_blockscale` (`SGLANG_SWIZZLE_ON_DEVICE`).
+- `srt/model_executor/model_runner.py`: load-begin `gc.freeze()` (`SGLANG_LOAD_GC_FREEZE`).
+- `srt/model_executor/runner/base_cuda_graph_runner.py`, `srt/managers/scheduler.py`: `graph_capture_gc_phase()` coalescing explicit GC across startup CUDA graph captures (`SGLANG_GRAPH_GC_COLLECT=once`).
+- `srt/environ.py`, `SM120-SWITCHES.md`: registered and documented all startup and `SSD_STREAM_RAM_DIRECT_READ` / `SSD_STREAM_RAM_READ_THREADS` switches.
+- `test/registered/unit/model_loader/test_prefetch_checkpoints.py`: updated mock target from `_prepare_weights` to `_resolve_source`.

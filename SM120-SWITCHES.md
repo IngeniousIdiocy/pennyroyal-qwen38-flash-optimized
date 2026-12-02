@@ -152,12 +152,39 @@ Kernel parameters, not switches. Only the defaults were measured.
 | Variable | Default | Values and effect | Read at |
 |---|---|---|---|
 | `SGLANG_SSD_STREAM_RAM_TABLE` | `auto` | `1`: copy the 47.68 GiB PLE table into host RAM during startup and gather rows from RAM. `0`: stream rows from NVMe. `auto` or unset: RAM when available memory (the smaller of `/proc/meminfo` MemAvailable and the headroom under any cgroup v2 `memory.max`/`memory.high`) is at least the table size plus 8 GiB, NVMe otherwise; one log line states the choice and the numbers. Any other value stops startup. Measured cost of NVMe streaming: 0–5 % decode speed. At `0ae003570` the default was on. | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/config.py:315` (used at `backend.py:201`, `qwen4.py:91`) |
+| `SGLANG_SSD_STREAM_RAM_DIRECT_READ` | on | load the host-RAM PLE table via multi-threaded `O_DIRECT` `pread` directly into the page-aligned anonymous mapping, falling back seamlessly to buffered `readinto` on unsupported filesystems or unaligned offsets | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py` |
+| `SGLANG_SSD_STREAM_RAM_READ_THREADS` | 4 | worker thread count for `O_DIRECT` `pread` loading of the host-RAM PLE table (capped by `max(1, aligned_bytes // 16 MiB)`) | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py` |
 | `SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES` | on | advise transparent huge pages for the RAM table | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:202` |
 | `SGLANG_SSD_STREAM_STAGING_SPIN_POLL` | automatic | spin on the row-ID copy event before blocking; unset: on when the RAM table is on | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:203` |
 | `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP` | off | opt-in: PLE row staging overlaps CUDA-graph replay through a host-mapped signal and a worker thread | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:212` |
 | `SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL` | on | graph stream waits on a host-mapped ready signal instead of an event | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/qwen4.py:82` |
 | `SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH` | automatic | prefetch the PLE rows of the first two verify tokens before the draft graph; unset: on when the RAM table is off | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/qwen4.py:89` |
 | `SGLANG_SSD_STREAM_LOG_EVERY` | 0 | log reader telemetry every N gathers (0 = never) | `tools/ple_nvme/ssd_stream/src/sglang_ssd_stream/backend.py:257` |
+
+## Startup and weight loading
+
+Bit-exact startup and checkpoint-loading switches ported from `aiueo52/sglang-rtxpro6000` (Apache-2.0). `SGLANG_MTP_INDEX_PLAN` is on by default; the remaining A2 switches are off by default in `environ.py` so each can be A/B validated independently before enabling in launchers.
+
+| Variable | Default | Effect | Read at |
+|---|---|---|---|
+| `SGLANG_MTP_INDEX_PLAN` | on | plan MTP draft checkpoint reads from `model.safetensors.index.json` so only shards and keys accepted by the draft model (`accepts_mtp_checkpoint_weight`) are opened, with CUDA GC/cache pre-release before draft allocation | `python/sglang/srt/model_loader/loader.py` |
+| `SGLANG_WEIGHT_DIRECT_READ` | off | read safetensors shards in background threads with `O_DIRECT` + `preadv` into bounded spans, falling back to `safe_open` (mmap) if `O_DIRECT` is unsupported or fails | `python/sglang/srt/model_loader/weight_utils.py`, `loader.py` |
+| `SGLANG_WEIGHT_DIRECT_READ_THREADS` | 4 | worker threads for `O_DIRECT` safetensors weight reads | `python/sglang/srt/model_loader/weight_utils.py` |
+| `SGLANG_WEIGHT_DIRECT_READ_SPAN_MB` | 256 | maximum span size (MiB) coalesced per `O_DIRECT` read buffer | `python/sglang/srt/model_loader/weight_utils.py` |
+| `SGLANG_WEIGHT_DIRECT_READ_AHEAD_GB` | `8.0` | read-ahead memory budget (GiB) for in-flight `O_DIRECT` spans | `python/sglang/srt/model_loader/weight_utils.py` |
+| `SGLANG_WEIGHT_DIRECT_READ_BLOCK_MB` | 32 | per-`preadv` I/O block size (MiB) for `O_DIRECT` weight reads | `python/sglang/srt/model_loader/weight_utils.py` |
+| `SGLANG_MOE_BULK_LOAD` | off | load serialized ModelOpt NVFP4 MoE expert parameters directly via `O_DIRECT` extents and a GPU Triton byte-scatter kernel overlapped with dense weight loading | `python/sglang/srt/model_loader/loader.py`, `moe_bulk_loader.py` |
+| `SGLANG_MOE_BULK_LOAD_THREADS` | 4 | `O_DIRECT` reader threads for the bulk MoE loader | `python/sglang/srt/model_loader/moe_bulk_loader.py` |
+| `SGLANG_MOE_BULK_LOAD_BLOCK_MB` | 32 | maximum extent size (MiB) for bulk MoE `O_DIRECT` reads | `python/sglang/srt/model_loader/moe_bulk_loader.py` |
+| `SGLANG_MOE_BULK_LOAD_BUFFER_MB` | 1024 | total pinned-buffer budget (MiB) for bulk MoE staging slots | `python/sglang/srt/model_loader/moe_bulk_loader.py` |
+| `SGLANG_MOE_BULK_LOAD_CHECK` | 0 | if > 0, sample this many experts per layer after bulk load and verify byte-exact equality against `safe_open` + `weight_loader` | `python/sglang/srt/model_loader/moe_bulk_loader.py` |
+| `SGLANG_BULK_HEADER_SCRATCH` | off | reuse one page-aligned anonymous mmap buffer across all shard header reads during bulk planning | `python/sglang/srt/model_loader/moe_bulk_loader.py` |
+| `SGLANG_EXPERT_MAP_INDEX` | off | replace linear scan over `expert_params_mapping` with an O(1) regex/dict index (`_ExpertMapIndex`) in `Qwen4ExpForConditionalGeneration.load_weights` | `python/sglang/srt/models/qwen4_exp.py` |
+| `SGLANG_SWIZZLE_ON_DEVICE` | off | perform NVFP4 `swizzle_blockscale` padding/permutation on the input tensor's CUDA device instead of round-tripping through CPU | `python/sglang/srt/layers/quantization/utils.py` |
+| `SGLANG_LOAD_GC_FREEZE` | off | freeze live objects (`gc.freeze()`) at target load begin and pause cyclic GC while building the bulk MoE plan | `python/sglang/srt/model_executor/model_runner.py`, `loader.py` |
+| `SGLANG_GRAPH_GC_COLLECT` | `""` | set to `once` to coalesce explicit `gc.collect()` passes across startup CUDA graph captures (`graph_capture_gc_phase`) | `python/sglang/srt/model_executor/runner/base_cuda_graph_runner.py`, `scheduler.py` |
+| `SGLANG_LOAD_CHECKSUM` | off | log deterministic position-weighted 64-bit checksums of all loaded GPU parameters and buffers (for load-path bit-exactness verification) | `python/sglang/srt/model_loader/loader.py` |
+| `SGLANG_LOAD_CHECKSUM_FILE` | `""` | optional file path to append per-tensor load checksums when `SGLANG_LOAD_CHECKSUM=1` | `python/sglang/srt/model_loader/loader.py` |
 
 ## Related variables this fork relies on but did not add
 

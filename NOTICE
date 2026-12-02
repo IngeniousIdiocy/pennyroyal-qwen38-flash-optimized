@@ -25,6 +25,12 @@ Third-party work included or built on:
 - FlashInfer (Apache License 2.0), installed from the pinned release and
   patched by Penny Royal's scripts/pennyroyal/flashinfer/install.py with the
   patches in scripts/pennyroyal/flashinfer/patches/.
+- Startup and weight-loading optimizations (MTP index planning, O_DIRECT
+  safetensors reads, bulk NVFP4 MoE loading, expert map indexing, on-device
+  block-scale swizzle, and startup GC tuning) ported from
+  aiueo52/sglang-rtxpro6000 (branch flash-next-fast, commit b3048f436;
+  built on jpezzulli/sglang-rtxpro6000), Copyright 2026 aiueo52 and
+  contributors, Apache License 2.0.
 
 Model weights are not part of this distribution. The checkpoint used for the
 published measurements, RadixArk/Qwen3.8-Flash-Next-NVFP4, is distributed under

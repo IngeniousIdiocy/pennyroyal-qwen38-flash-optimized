@@ -328,6 +328,9 @@ class Envs:
     #        group at offset (r * k), improving multi-rank I/O concurrency while
     #        keeping access relatively ordered.
     SGLANG_SORT_WEIGHT_FILES = EnvInt(0)
+    # Plan MTP draft checkpoint reads from model.safetensors.index.json so only
+    # shards and tensors accepted by the draft model are opened and read.
+    SGLANG_MTP_INDEX_PLAN = EnvSwitch(True)
     SGLANG_DISABLED_MODEL_ARCHS = EnvTuple(tuple())
     # Shard the Qwen4-Exp PLE n-gram embedding within each attention-TP group
     # instead of gathering DP tokens for a global-TP lookup.
@@ -344,6 +347,26 @@ class Envs:
     # off until measured at the served graph shapes.
     SGLANG_QSA_META_PAGE_PARALLEL = EnvBool(False)
     SGLANG_PREFETCH_BLOCK_SIZE_MB = EnvInt(16)
+    # Startup weight-loading acceleration switches (ported from aiueo52/sglang-rtxpro6000;
+    # off by default in code so each path can be A/B validated before enabling).
+    SGLANG_WEIGHT_DIRECT_READ = EnvSwitch(False)
+    SGLANG_WEIGHT_DIRECT_READ_THREADS = EnvInt(4)
+    SGLANG_WEIGHT_DIRECT_READ_SPAN_MB = EnvInt(256)
+    SGLANG_WEIGHT_DIRECT_READ_AHEAD_GB = EnvFloat(8.0)
+    SGLANG_WEIGHT_DIRECT_READ_BLOCK_MB = EnvInt(32)
+    SGLANG_EXPERT_MAP_INDEX = EnvSwitch(False)
+    SGLANG_MOE_BULK_LOAD = EnvSwitch(False)
+    SGLANG_MOE_BULK_LOAD_THREADS = EnvInt(4)
+    SGLANG_MOE_BULK_LOAD_BLOCK_MB = EnvInt(32)
+    SGLANG_MOE_BULK_LOAD_BUFFER_MB = EnvInt(1024)
+    SGLANG_MOE_BULK_LOAD_CHECK = EnvInt(0)
+    SGLANG_BULK_HEADER_SCRATCH = EnvSwitch(False)
+    SGLANG_LOAD_CHECKSUM = EnvSwitch(False)
+    SGLANG_LOAD_CHECKSUM_FILE = EnvStr("")
+    # Freeze objects alive at target load begin and pause cyclic GC during bulk planning.
+    SGLANG_LOAD_GC_FREEZE = EnvSwitch(False)
+    # Swizzle NVFP4 block scales on the tensor's CUDA device instead of round-tripping CPU.
+    SGLANG_SWIZZLE_ON_DEVICE = EnvSwitch(False)
     SGLANG_GEMMA_OUT_OF_PLACE_POSITION_MUTATION = EnvBool(False)
     SGLANG_ENABLE_WEIGHT_LOADER_V2 = EnvBool(False)
     # Copy rank-local MoE slices into independent CPU storage before H2D when
@@ -378,6 +401,8 @@ class Envs:
     # Logging
     # ===================================================================
     SGLANG_LOG_GC = EnvBool(False)
+    # Set to "once" to coalesce explicit gc.collect() passes across startup CUDA graph captures.
+    SGLANG_GRAPH_GC_COLLECT = EnvStr("")
     SGLANG_LOG_FORWARD_ITERS = EnvBool(False)
     SGLANG_LOG_DECODE_GRAPH_KEY = EnvBool(False)
     SGLANG_LOG_MS = EnvBool(False)
@@ -1740,6 +1765,8 @@ class Envs:
     # Opt-in (off by default): overlap PLE staging with CUDA-graph replay.
     SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP = EnvSwitch(False)
     SGLANG_SSD_STREAM_LOG_EVERY = EnvInt(0)
+    SGLANG_SSD_STREAM_RAM_DIRECT_READ = EnvSwitch(True)
+    SGLANG_SSD_STREAM_RAM_READ_THREADS = EnvInt(4)
     SGLANG_SSD_STREAM_RAM_TABLE_HUGEPAGES = EnvSwitch(True)
     # Unset: on when the RAM table is off (NVMe streaming), off when it is on.
     SGLANG_SSD_STREAM_DRAFT_PREFIX_PREFETCH = EnvOptionalSwitch()

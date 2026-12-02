@@ -1,3 +1,5 @@
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+#
 # Copyright 2023-2024 SGLang Team
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -45,6 +47,10 @@ logger = logging.getLogger(__name__)
 
 _is_hip = is_hip()
 _use_aiter = get_bool_env_var("SGLANG_USE_AITER") and _is_hip
+
+
+def _is_mtp_checkpoint_weight(name: str) -> bool:
+    return "mtp" in name and "rotary_emb.inv_freq" not in name
 
 
 def _mtp_quant_config(quant_config):
@@ -311,11 +317,8 @@ class Qwen3_5ForCausalLMMTP(nn.Module):
         loaded_params: set[str] = set()
 
         for name, loaded_weight in weights:
-            if "rotary_emb.inv_freq" in name:
-                continue
-
             # Only process MTP branch weights
-            if "mtp" not in name:
+            if not _is_mtp_checkpoint_weight(name):
                 continue
 
             if name.startswith("mtp."):

@@ -1,3 +1,5 @@
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 # Adapted from https://github.com/vllm-project/vllm/blob/v0.6.3.post1/vllm/model_executor/model_loader/loader.py
@@ -24,9 +26,11 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from contextlib import contextmanager, suppress
+from itertools import chain
 from typing import (
     TYPE_CHECKING,
     Any,
+    Callable,
     Dict,
     Generator,
     Iterable,
@@ -104,12 +108,12 @@ DEFAULT_GPU_MEMORY_FRACTION_FOR_CALIBRATION = (
 from sglang.srt.environ import envs
 from sglang.srt.model_loader.weight_utils import (
     CheckpointFilePrefetchHandle,
+    SafetensorsReadStats,
     _prefetch_all_checkpoints,
     buffered_multi_thread_safetensors_weights_iterator,
     download_safetensors_index_file_from_hf,
     download_weights_from_hf,
     fastsafetensors_weights_iterator,
-    filter_duplicate_safetensors_files,
     filter_files_not_needed_for_inference,
     get_gguf_extra_tensor_names,
     get_quant_config,
@@ -120,12 +124,15 @@ from sglang.srt.model_loader.weight_utils import (
     multi_thread_pt_weights_iterator,
     np_cache_weights_iterator,
     pt_weights_iterator,
+    resolve_safetensors_files,
+    safetensors_supports_pread,
     safetensors_weights_iterator,
     set_runai_streamer_env,
 )
 from sglang.srt.platforms import current_platform
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import (
+    empty_device_cache,
     get_bool_env_var,
     get_device_capability,
     is_npu,
@@ -145,6 +152,120 @@ _is_npu = is_npu()
 # which contains the complete mapping of quantization config choices
 
 logger = logging.getLogger(__name__)
+
+
+_CHECKSUM_CHUNK_BYTES = 32 << 20
+_CHECKSUM_MASK = (1 << 64) - 1
+
+
+def _checksum_byte_chunks(tensor):
+    if tensor.is_contiguous():
+        # A one-element contiguous tensor can still have a non-unit stride.
+        raw = tensor.as_strided((tensor.numel(),), (1,)).view(torch.uint8)
+        for start in range(0, raw.numel(), _CHECKSUM_CHUNK_BYTES):
+            yield raw[start : start + _CHECKSUM_CHUNK_BYTES]
+    elif tensor.nbytes <= _CHECKSUM_CHUNK_BYTES:
+        yield tensor.contiguous().reshape(-1).view(torch.uint8)
+    else:
+        # Split in logical row order before making contiguous copies.
+        row_bytes = tensor.nbytes // tensor.shape[0]
+        if row_bytes > _CHECKSUM_CHUNK_BYTES:
+            for row in range(tensor.shape[0]):
+                yield from _checksum_byte_chunks(tensor[row])
+        else:
+            rows = _CHECKSUM_CHUNK_BYTES // row_bytes
+            for start in range(0, tensor.shape[0], rows):
+                yield from _checksum_byte_chunks(tensor[start : start + rows])
+
+
+def _position_weighted_checksum(tensor):
+    total = torch.zeros((), device=tensor.device, dtype=torch.int64)
+    use_int32 = tensor.nbytes % 4 == 0
+    offset = 0
+    remainder = None
+    for chunk in _checksum_byte_chunks(tensor.detach()):
+        if use_int32:
+            if remainder is not None:
+                chunk = torch.cat((remainder, chunk))
+            end = chunk.numel() // 4 * 4
+            remainder = chunk[end:].clone() if end < chunk.numel() else None
+            chunk = chunk[:end]
+            if chunk.storage_offset() % 4:
+                chunk = chunk.clone()
+            chunk = chunk.view(torch.int32)
+
+        end = offset + chunk.numel()
+        positions = torch.arange(offset, end, device=tensor.device, dtype=torch.int64)
+        positions.remainder_(65521).add_(1)
+        total.add_(chunk.to(torch.int64).mul_(positions).sum())
+        offset = end
+        del positions
+    return total.item() & _CHECKSUM_MASK
+
+
+def _compute_load_checksums(model, device):
+    device_type = torch.device(device).type
+    tensors = sorted(
+        (
+            (name, tensor)
+            for name, tensor in chain(model.named_parameters(), model.named_buffers())
+            if tensor.device.type == device_type
+        ),
+        key=lambda item: item[0],
+    )
+    all_digest = hashlib.blake2b(digest_size=8)
+    expert_digest = hashlib.blake2b(digest_size=8)
+    checksums = []
+    num_bytes = 0
+    num_experts = 0
+    for name, tensor in tensors:
+        checksum = _position_weighted_checksum(tensor)
+        encoded = checksum.to_bytes(8, "little")
+        all_digest.update(encoded)
+        if ".experts." in name:
+            expert_digest.update(encoded)
+            num_experts += 1
+        checksums.append((name, checksum))
+        num_bytes += tensor.nbytes
+    return (
+        all_digest.hexdigest(),
+        expert_digest.hexdigest(),
+        checksums,
+        num_bytes,
+        num_experts,
+    )
+
+
+def _log_load_checksum(model):
+    try:
+        start = time.perf_counter()
+        all_hex, expert_hex, checksums, num_bytes, num_experts = (
+            _compute_load_checksums(model, device="cuda")
+        )
+        output_file = envs.SGLANG_LOAD_CHECKSUM_FILE.get()
+        if output_file:
+            # Append so that a second load in the same process (e.g. the draft
+            # model) does not overwrite the first model's lines.
+            with open(output_file, "a", encoding="utf-8") as output:
+                output.write(f"# {type(model).__name__} {len(checksums)} tensors\n")
+                for name, checksum in checksums:
+                    output.write(f"{name}\t{checksum:016x}\n")
+        logger.info(
+            "Load checksum: all %s (%d tensors, %.3f GiB), "
+            "experts %s (%d tensors) in %.3f s",
+            all_hex,
+            len(checksums),
+            num_bytes / GIB_BYTES,
+            expert_hex,
+            num_experts,
+            time.perf_counter() - start,
+        )
+        # Return the checksum's temporary GPU blocks to the driver so the
+        # caching allocator does not hold them when KV cache size is computed.
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception as exc:
+        logger.warning("Load checksum failed: %s", type(exc).__name__)
 
 
 @contextmanager
@@ -273,9 +394,12 @@ def _initialize_model(
     model_config: ModelConfig,
     load_config: LoadConfig,
     quant_config: Optional[QuantizationConfig] = None,
+    *,
+    model_class: Optional[type[nn.Module]] = None,
 ) -> nn.Module:
     """Initialize a model with the given configurations."""
-    model_class, _ = get_model_architecture(model_config)
+    if model_class is None:
+        model_class, _ = get_model_architecture(model_config)
     # Decide the shared-experts-fusion question here, once per runner, before any
     # layer exists: this is the only place a model class is instantiated, and it
     # is the last point that still knows both the checkpoint's quantization and
@@ -357,6 +481,9 @@ class DefaultModelLoader(BaseModelLoader):
         model_config: Optional[ModelConfig] = None
         """The model configuration (for checking architecture, etc)."""
 
+        mtp_weight_name_filter: Optional[Callable[[str], bool]] = None
+        """Opt-in predicate for names after the loader's MTP remap and prefix."""
+
         @classmethod
         def init_new(cls, model_config: ModelConfig, model):
             return cls(
@@ -365,6 +492,9 @@ class DefaultModelLoader(BaseModelLoader):
                 prefix="",
                 fall_back_to_pt=getattr(model, "fall_back_to_pt_during_load", True),
                 model_config=model_config,
+                mtp_weight_name_filter=getattr(
+                    model, "accepts_mtp_checkpoint_weight", None
+                ),
             )
 
     @dataclasses.dataclass(frozen=True)
@@ -375,6 +505,7 @@ class DefaultModelLoader(BaseModelLoader):
         hf_folder: str
         weight_files: Tuple[str, ...]
         use_safetensors: bool
+        keys_by_file: Optional[Dict[str, List[str]]] = None
 
     counter_before_loading_weights: float = 0.0
     counter_after_loading_weights: float = 0.0
@@ -429,11 +560,25 @@ class DefaultModelLoader(BaseModelLoader):
     def _prepare_weights(
         self, model_name_or_path: str, revision: Optional[str], fall_back_to_pt: bool
     ) -> Tuple[str, List[str], bool]:
+        """Legacy wrapper around _resolve_source kept for external callers."""
+        resolved = self._resolve_source(
+            self.Source(
+                model_name_or_path, revision, fall_back_to_pt=fall_back_to_pt
+            )
+        )
+        return (
+            resolved.hf_folder,
+            list(resolved.weight_files),
+            resolved.use_safetensors,
+        )
+
+    def _resolve_source(self, source: Source) -> ResolvedSource:
         """Prepare weights for the model.
 
         If the model is not local, it will be downloaded."""
+        revision = source.revision
         model_name_or_path = self._maybe_download_from_modelscope(
-            model_name_or_path, revision
+            source.model_or_path, revision
         )
 
         is_local = os.path.isdir(model_name_or_path)
@@ -459,12 +604,12 @@ class DefaultModelLoader(BaseModelLoader):
             allow_patterns = ["*.bin"]
         elif load_format == LoadFormat.DUMMY:
             raise ValueError(
-                f"DUMMY load_format should use DummyModelLoader and not call _prepare_weights"
+                f"DUMMY load_format should use DummyModelLoader and not call _resolve_source"
             )
         else:
             raise ValueError(f"Unknown load_format: {load_format}")
 
-        if fall_back_to_pt:
+        if source.fall_back_to_pt:
             allow_patterns += ["*.pt"]
 
         if not is_local:
@@ -493,6 +638,7 @@ class DefaultModelLoader(BaseModelLoader):
                     use_safetensors = True
                 break
 
+        keys_by_file = None
         if use_safetensors:
             # For models like Mistral-7B-Instruct-v0.3
             # there are both sharded safetensors files and a consolidated
@@ -506,8 +652,33 @@ class DefaultModelLoader(BaseModelLoader):
                     self.load_config.download_dir,
                     revision,
                 )
-            hf_weights_files = filter_duplicate_safetensors_files(
-                hf_weights_files, hf_folder, index_file
+            name_filter = source.mtp_weight_name_filter
+            weight_name_filter = None
+            if name_filter is not None and envs.SGLANG_MTP_INDEX_PLAN.get():
+                if load_format == LoadFormat.FASTSAFETENSORS:
+                    logger.info("MTP index plan unavailable with FASTSAFETENSORS")
+                elif (
+                    get_model().weight_loader_disable_mmap
+                    and not safetensors_supports_pread()
+                ):
+                    logger.info(
+                        "MTP index plan needs safetensors pread with mmap disabled"
+                    )
+                else:
+
+                    def select_mtp_weight(name: str) -> bool:
+                        mapped_name = self._mtp_weight_name(
+                            name, source.prefix, self.load_config.draft_model_idx
+                        )
+                        return mapped_name is not None and name_filter(mapped_name)
+
+                    weight_name_filter = select_mtp_weight
+
+            hf_weights_files, keys_by_file = resolve_safetensors_files(
+                hf_weights_files,
+                hf_folder,
+                index_file,
+                weight_name_filter=weight_name_filter,
             )
         else:
             hf_weights_files = filter_files_not_needed_for_inference(hf_weights_files)
@@ -534,7 +705,19 @@ class DefaultModelLoader(BaseModelLoader):
                         staggered.extend(group[(j + tp_rank * k) % n] for j in range(n))
                     hf_weights_files = staggered
 
-        return hf_folder, hf_weights_files, use_safetensors
+        # Subset after ordering so the relative order survives TP staggering.
+        if keys_by_file is not None:
+            hf_weights_files = [path for path in hf_weights_files if path in keys_by_file]
+        elif use_safetensors and source.model_config is not None:
+            hf_weights_files = maybe_add_mtp_safetensors(
+                hf_weights_files,
+                hf_folder,
+                SAFE_WEIGHTS_INDEX_NAME,
+                source.model_config.hf_config,
+            )
+        return self.ResolvedSource(
+            source, hf_folder, tuple(hf_weights_files), use_safetensors, keys_by_file
+        )
 
     def _get_weights_iterator(
         self,
@@ -543,25 +726,19 @@ class DefaultModelLoader(BaseModelLoader):
         resolved_source: Optional[ResolvedSource] = None,
         startup_prefetch_started: bool = False,
         startup_prefetch_active: bool = False,
+        read_stats: Optional[SafetensorsReadStats] = None,
+        bulk_filtered: bool = False,
     ) -> Generator[Tuple[str, torch.Tensor], None, None]:
         """Get an iterator for the model weights based on the load format."""
         extra_config = self.load_config.model_loader_extra_config
         use_multithread = extra_config.get("enable_multithread_load", True)
         if resolved_source is None:
-            hf_folder, hf_weights_files, use_safetensors = self._prepare_weights(
-                source.model_or_path, source.revision, source.fall_back_to_pt
-            )
-            if use_safetensors and source.model_config is not None:
-                hf_weights_files = maybe_add_mtp_safetensors(
-                    hf_weights_files,
-                    hf_folder,
-                    "model.safetensors.index.json",
-                    source.model_config.hf_config,
-                )
-        else:
-            hf_folder = resolved_source.hf_folder
-            hf_weights_files = list(resolved_source.weight_files)
-            use_safetensors = resolved_source.use_safetensors
+            resolved_source = self._resolve_source(source)
+        hf_folder = resolved_source.hf_folder
+        hf_weights_files = list(resolved_source.weight_files)
+        use_safetensors = resolved_source.use_safetensors
+        if read_stats is not None and resolved_source.keys_by_file is not None:
+            read_stats.used_index_plan = True
 
         if self.load_config.load_format == LoadFormat.NPCACHE:
             # Currently np_cache only support *.bin checkpoints
@@ -576,7 +753,9 @@ class DefaultModelLoader(BaseModelLoader):
             weight_loader_disable_mmap = get_model().weight_loader_disable_mmap
             configured_prefetch = get_model().weight_loader_prefetch_checkpoints
             start_iterator_prefetch = (
-                configured_prefetch and not startup_prefetch_started
+                configured_prefetch
+                and not startup_prefetch_started
+                and not bulk_filtered
             )
             concurrent_prefetch_active = (
                 startup_prefetch_active or start_iterator_prefetch
@@ -585,6 +764,12 @@ class DefaultModelLoader(BaseModelLoader):
             weight_loader_drop_cache_after_load = (
                 get_model().weight_loader_drop_cache_after_load
             )
+            if (
+                bulk_filtered
+                and not weight_loader_disable_mmap
+                and envs.SGLANG_WEIGHT_DIRECT_READ.get()
+            ):
+                use_multithread = False
 
             # Prefetch and multi-threaded loading both read the same shards,
             # competing for I/O on shared/network storage. When prefetch is
@@ -631,6 +816,9 @@ class DefaultModelLoader(BaseModelLoader):
                     prefetch=start_iterator_prefetch,
                     prefetch_num_threads=prefetch_num_threads,
                     drop_cache_after_load=weight_loader_drop_cache_after_load,
+                    keys_by_file=resolved_source.keys_by_file,
+                    read_stats=read_stats,
+                    bulk_filtered=bulk_filtered,
                 )
             else:
                 weights_iterator = safetensors_weights_iterator(
@@ -639,6 +827,9 @@ class DefaultModelLoader(BaseModelLoader):
                     prefetch=start_iterator_prefetch,
                     prefetch_num_threads=prefetch_num_threads,
                     drop_cache_after_load=weight_loader_drop_cache_after_load,
+                    keys_by_file=resolved_source.keys_by_file,
+                    read_stats=read_stats,
+                    bulk_filtered=bulk_filtered,
                 )
 
         else:
@@ -663,6 +854,18 @@ class DefaultModelLoader(BaseModelLoader):
         return ((source.prefix + name, tensor) for (name, tensor) in weights_iterator)
 
     @classmethod
+    def _mtp_weight_name(
+        cls, name: str, prefix: str, draft_model_idx: Optional[int]
+    ) -> Optional[str]:
+        if draft_model_idx is not None:
+            match = cls._MTP_PATTERN.match(name)
+            if match is not None:
+                if int(match.group(1)) != draft_model_idx:
+                    return None
+                name = name.replace(match.group(), "model.mtp.layers.0.")
+        return prefix + name
+
+    @classmethod
     def _filter_mtp_weights(
         cls, weights_iterator, prefix: str, draft_model_idx: int
     ) -> Generator[Tuple[str, torch.Tensor], None, None]:
@@ -672,30 +875,100 @@ class DefaultModelLoader(BaseModelLoader):
         materialization caused page-reclaim hangs on large MoE checkpoints
         with multi-layer EAGLE."""
         for name, tensor in weights_iterator:
-            match = cls._MTP_PATTERN.match(name)
-            if match is not None:
-                idx = int(match.group(1))
-                if idx != draft_model_idx:
-                    continue
-                new_name = name.replace(match.group(), "model.mtp.layers.0.")
-            else:
-                new_name = name
-            yield (prefix + new_name, tensor)
+            mapped_name = cls._mtp_weight_name(name, prefix, draft_model_idx)
+            if mapped_name is not None:
+                yield mapped_name, tensor
 
     def _get_all_weights(
         self,
         model_config: ModelConfig,
         model: nn.Module,
+        *,
+        read_stats: Optional[SafetensorsReadStats] = None,
+        bulk_source: Optional[ResolvedSource] = None,
     ) -> Generator[Tuple[str, torch.Tensor], None, None]:
 
+        if bulk_source is not None:
+            yield from self._get_weights_iterator(
+                bulk_source.source,
+                resolved_source=bulk_source,
+                read_stats=read_stats,
+                bulk_filtered=True,
+            )
+            return
         primary_weights = DefaultModelLoader.Source.init_new(model_config, model)
-        yield from self._get_weights_iterator(primary_weights)
+        yield from self._get_weights_iterator(primary_weights, read_stats=read_stats)
 
         secondary_weights = cast(
             Iterable[DefaultModelLoader.Source], getattr(model, "secondary_weights", ())
         )
         for source in secondary_weights:
-            yield from self._get_weights_iterator(source)
+            yield from self._get_weights_iterator(source, read_stats=read_stats)
+
+    def _prepare_bulk_load(self, model_config, model, target_device):
+        from sglang.srt.model_loader.moe_bulk_loader import (
+            BulkLoader,
+            BulkRefused,
+            log_bulk_refusal,
+            make_bulk_plan,
+        )
+
+        if hasattr(model, "accepts_mtp_checkpoint_weight"):
+            log_bulk_refusal("draft model uses different expert routing")
+            return None, None
+        if (
+            not hasattr(model, "_bulk_expert_weight_router")
+            or getattr(model, "secondary_weights", ())
+            or self.load_config.draft_model_idx is not None
+            or self.load_config.load_format
+            in (LoadFormat.FASTSAFETENSORS, LoadFormat.NPCACHE)
+            or not os.path.isdir(model_config.model_path)
+            or target_device.type != "cuda"
+        ):
+            log_bulk_refusal("unsupported model, checkpoint source or device")
+            return None, None
+        quant_config = model.quant_config
+        if (
+            quant_config is None
+            or quant_config.get_name() != "modelopt_fp4"
+            or not quant_config.is_checkpoint_nvfp4_serialized
+        ):
+            log_bulk_refusal("model quantization is not serialized ModelOpt NVFP4")
+            return None, None
+        if get_model().weight_loader_disable_mmap and not safetensors_supports_pread():
+            log_bulk_refusal("filtered safetensors reads need pread with mmap disabled")
+            return None, None
+
+        source = self._resolve_source(self.Source.init_new(model_config, model))
+        if not source.use_safetensors:
+            log_bulk_refusal("checkpoint is not safetensors")
+            return None, None
+        device = (
+            target_device
+            if target_device.index is not None
+            else torch.device("cuda", torch.cuda.current_device())
+        )
+        # The plan makes ~300k long-lived entries and parses every header,
+        # which can trigger several full GC passes; it makes no tensors, so pause GC here.
+        gc_off = envs.SGLANG_LOAD_GC_FREEZE.get() and gc.isenabled()
+        if gc_off:
+            gc.disable()
+        try:
+            plan = make_bulk_plan(model, source, device)
+        except BulkRefused as error:
+            log_bulk_refusal(str(error))
+            return None, None
+        finally:
+            if gc_off:
+                gc.enable()
+        source = dataclasses.replace(
+            source,
+            weight_files=tuple(
+                path for path in source.weight_files if plan.keys_by_file[path]
+            ),
+            keys_by_file=plan.keys_by_file,
+        )
+        return BulkLoader(plan, device), source
 
     def resolve_model_weights(
         self,
@@ -711,29 +984,7 @@ class DefaultModelLoader(BaseModelLoader):
             )
         )
 
-        resolved_sources = []
-        for source in sources:
-            hf_folder, weight_files, use_safetensors = self._prepare_weights(
-                source.model_or_path,
-                source.revision,
-                source.fall_back_to_pt,
-            )
-            if use_safetensors and source.model_config is not None:
-                weight_files = maybe_add_mtp_safetensors(
-                    weight_files,
-                    hf_folder,
-                    "model.safetensors.index.json",
-                    source.model_config.hf_config,
-                )
-            resolved_sources.append(
-                DefaultModelLoader.ResolvedSource(
-                    source=source,
-                    hf_folder=hf_folder,
-                    weight_files=tuple(weight_files),
-                    use_safetensors=use_safetensors,
-                )
-            )
-        return tuple(resolved_sources)
+        return tuple(self._resolve_source(source) for source in sources)
 
     @staticmethod
     def start_checkpoint_prefetch(
@@ -816,6 +1067,10 @@ class DefaultModelLoader(BaseModelLoader):
         startup_prefetch_active: bool,
     ) -> None:
         """Load real checkpoint values into a capture-ready model."""
+        if envs.SGLANG_MOE_BULK_LOAD.get():
+            from sglang.srt.model_loader.moe_bulk_loader import log_bulk_refusal
+
+            log_bulk_refusal("startup overlap uses checkpoint page-cache prefetch")
 
         def weights_iterator():
             for resolved_source in resolved_sources:
@@ -835,8 +1090,8 @@ class DefaultModelLoader(BaseModelLoader):
         self.counter_after_loading_weights = time.perf_counter()
 
     def download_model(self, model_config: ModelConfig) -> None:
-        self._prepare_weights(
-            model_config.model_path, model_config.revision, fall_back_to_pt=True
+        self._resolve_source(
+            self.Source(model_config.model_path, model_config.revision)
         )
 
     def _load_modelopt_base_model(self, model_config: ModelConfig) -> nn.Module:
@@ -934,23 +1189,111 @@ class DefaultModelLoader(BaseModelLoader):
 
         target_device = torch.device(device_config.device)
         quant_config = _get_quantization_config(model_config, self.load_config)
+        model_class = None
+        if (
+            envs.SGLANG_MTP_INDEX_PLAN.get()
+            and target_device.type == "cuda"
+            and torch.cuda.is_available()
+        ):
+            model_class, _ = get_model_architecture(model_config)
+            if hasattr(model_class, "accepts_mtp_checkpoint_weight"):
+                # The planned draft read is too small to trigger automatic GC, so
+                # tensors the target load left in reference cycles would only be
+                # freed after the draft is placed. Free them before it allocates.
+                free_before, _ = torch.cuda.mem_get_info(target_device)
+                allocated_before = torch.cuda.memory_allocated(target_device)
+                reserved_before = torch.cuda.memory_reserved(target_device)
+                gc.collect()
+                empty_device_cache(torch.cuda)
+                free_after, _ = torch.cuda.mem_get_info(target_device)
+                logger.info(
+                    "MTP index plan CUDA pre-release (bytes): free %d -> %d, "
+                    "allocated %d -> %d, reserved %d -> %d",
+                    free_before,
+                    free_after,
+                    allocated_before,
+                    torch.cuda.memory_allocated(target_device),
+                    reserved_before,
+                    torch.cuda.memory_reserved(target_device),
+                )
+
         with set_default_torch_dtype(model_config.dtype):
             with target_device:
                 model = _initialize_model(
                     model_config,
                     self.load_config,
                     quant_config,
+                    model_class=model_class,
                 )
 
-            self.load_weights_and_postprocess(
-                model, self._get_all_weights(model_config, model), target_device
+            read_stats = (
+                SafetensorsReadStats()
+                if hasattr(model, "accepts_mtp_checkpoint_weight")
+                else None
             )
+            started_at = time.perf_counter()
+            bulk_loader, bulk_source = (
+                self._prepare_bulk_load(model_config, model, target_device)
+                if envs.SGLANG_MOE_BULK_LOAD.get()
+                else (None, None)
+            )
+            if bulk_loader is not None:
+                weights = self._get_all_weights(
+                    model_config,
+                    model,
+                    read_stats=read_stats,
+                    bulk_source=bulk_source,
+                )
+                self.load_weights_and_postprocess(
+                    model,
+                    weights,
+                    target_device,
+                    bulk_loader=bulk_loader,
+                )
+            else:
+                self.load_weights_and_postprocess(
+                    model,
+                    self._get_all_weights(model_config, model, read_stats=read_stats),
+                    target_device,
+                )
 
         self.counter_after_loading_weights = time.perf_counter()
+        if read_stats is not None:
+            if read_stats.shards_opened:
+                logger.info(
+                    "MTP draft weights loaded: %d shards opened, %d keys read in %.3f s",
+                    read_stats.shards_opened,
+                    read_stats.keys_read,
+                    self.counter_after_loading_weights - started_at,
+                )
+            if (
+                read_stats.shards_opened
+                and read_stats.used_index_plan
+                and target_device.type == "cuda"
+                and torch.cuda.is_available()
+            ):
+                # The full scan churns many more Python objects. Collect any
+                # unreachable load-time tensors before flushing allocator blocks.
+                free_before, _ = torch.cuda.mem_get_info(target_device)
+                allocated_before = torch.cuda.memory_allocated(target_device)
+                reserved_before = torch.cuda.memory_reserved(target_device)
+                gc.collect()
+                empty_device_cache(torch.cuda)
+                free_after, _ = torch.cuda.mem_get_info(target_device)
+                logger.info(
+                    "MTP index plan CUDA release (bytes): free %d -> %d, "
+                    "allocated %d -> %d, reserved %d -> %d",
+                    free_before,
+                    free_after,
+                    allocated_before,
+                    torch.cuda.memory_allocated(target_device),
+                    reserved_before,
+                    torch.cuda.memory_reserved(target_device),
+                )
         return model.eval()
 
     @staticmethod
-    def load_weights_and_postprocess(model, weights, target_device):
+    def load_weights_and_postprocess(model, weights, target_device, *, bulk_loader=None):
         # Used in tests to verify memory savings when using online quantization.
         if is_cuda_alike():
             peak_memory = torch.cuda.max_memory_allocated()
@@ -993,6 +1336,9 @@ class DefaultModelLoader(BaseModelLoader):
             if target_device.type == "cuda":
                 torch.cuda.synchronize()
                 torch.cuda.empty_cache()
+        elif bulk_loader is not None:
+            with bulk_loader.load():
+                model.load_weights(weights)
         else:
             model.load_weights(weights)
 
@@ -1016,6 +1362,9 @@ class DefaultModelLoader(BaseModelLoader):
                 # parameters onto device for processing and back off after.
                 with device_loading_context(module, target_device):
                     quant_method.process_weights_after_loading(module)
+
+        if envs.SGLANG_LOAD_CHECKSUM.get():
+            _log_load_checksum(model)
 
 
 class LayeredModelLoader(DefaultModelLoader):
@@ -1139,16 +1488,16 @@ class QuantizedRLModelLoader(DefaultModelLoader):
         logger.info("[QuantizedRL] Profile-free FP8 quantization enabled")
         self._initial_load_complete = False
 
-    def _prepare_weights(
-        self, model_name_or_path: str, revision: Optional[str], fall_back_to_pt: bool
-    ):
+    def _resolve_source(
+        self, source: DefaultModelLoader.Source
+    ) -> DefaultModelLoader.ResolvedSource:
         """Standard weight preparation using base model path."""
-        logger.info(f"[QuantizedRL] Loading from base model: {model_name_or_path}")
-        temp_config = LoadConfig(load_format=LoadFormat.AUTO)
-        temp_loader = DefaultModelLoader(temp_config)
-        return temp_loader._prepare_weights(
-            model_name_or_path, revision, fall_back_to_pt
+        logger.info("[QuantizedRL] Loading from base model: %s", source.model_or_path)
+        temp_config = LoadConfig(
+            load_format=LoadFormat.AUTO, draft_model_idx=self.load_config.draft_model_idx
         )
+        temp_loader = DefaultModelLoader(temp_config)
+        return temp_loader._resolve_source(source)
 
     @staticmethod
     def _bind_method_to_cls(func, obj):
@@ -4102,7 +4451,7 @@ class RunaiModelStreamerLoader(BaseModelLoader):
                 self.load_config.download_dir,
                 revision,
             )
-        hf_weights_files = filter_duplicate_safetensors_files(
+        hf_weights_files, _ = resolve_safetensors_files(
             hf_weights_files, hf_folder, index_file
         )
 

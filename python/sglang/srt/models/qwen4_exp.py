@@ -1,9 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# Modified by aiueo52 for flash-next-fast (2026); see MODIFICATIONS.md.
+
 """Inference-only Qwen4-Exp (text + VL) on the Qwen3.5 backbone."""
 
 import ctypes
 import math
 import mmap
+import re
 from contextlib import nullcontext
+from itertools import islice
 from typing import Any, Iterable, Optional, Set, Tuple
 
 import msgspec
@@ -64,6 +69,33 @@ from sglang.srt.models.qwen3_5 import (
 from sglang.srt.models.qwen3_vl import Qwen3VLForConditionalGeneration
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import logger
+
+
+class _ExpertMapIndex:
+    _pattern = re.compile(r"experts\.(\d+)\.(gate_proj|down_proj|up_proj)\.")
+
+    def __init__(self, mappings):
+        self.mappings = mappings
+        self.by_weight_name = {}
+        for mapping in mappings:
+            self.by_weight_name.setdefault(mapping[1], mapping)
+
+    def find(self, name):
+        matches = set(self._pattern.findall(name))
+        if len(matches) == 1:
+            expert_id, projection = matches.pop()
+            mapping = self.by_weight_name.get(f"experts.{expert_id}.{projection}.")
+            if mapping is not None:
+                return mapping
+        return next((mapping for mapping in self.mappings if mapping[1] in name), None)
+
+    def candidates(self, name):
+        first = self.find(name)
+        if first is not None:
+            yield first
+            # A rejected match must resume at the next mapping in scan order.
+            yield from islice(self.mappings, self.mappings.index(first) + 1, None)
+
 
 # Decode/verify-sized batches only: at prefill sizes both chains are compute
 # bound and serializing them on one stream is faster than contending.
@@ -2521,8 +2553,9 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
             int(self.pp_group.is_last_rank),
         )
 
-    def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
-        stacked_params_mapping = [
+    @staticmethod
+    def _stacked_weight_mapping():
+        return [
             ("qkv_proj", "q_proj", "q"),
             ("qkv_proj", "k_proj", "k"),
             ("qkv_proj", "v_proj", "v"),
@@ -2537,6 +2570,7 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
             ("in_proj_ba.", "in_proj_a.", 1),
         ]
 
+    def _expert_weight_mappings(self):
         num_experts = getattr(self.config, "num_experts", None)
         expert_params_mapping = (
             FusedMoE.make_expert_params_mapping(
@@ -2565,6 +2599,75 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
             "_input_scale_inv",
             "_weight_scale",
             "_input_scale",
+        )
+        return expert_params_mapping, fused_expert_params_mapping, ignore_suffixes
+
+    @staticmethod
+    def _normalize_load_weight_name(name: str) -> str:
+        if "language_model" in name:
+            name = name.replace("model.language_model.", "model.")
+        if ".self_attn." in name:
+            name = name.replace(".self_attn", "")
+        if name.endswith(".k_proj.k_scale"):
+            return name.replace(".k_proj.k_scale", ".attn.k_scale")
+        if name.endswith(".v_proj.v_scale"):
+            return name.replace(".v_proj.v_scale", ".attn.v_scale")
+        return name
+
+    @staticmethod
+    def _is_fused_expert_checkpoint_weight(name: str) -> bool:
+        return "experts.gate_up_proj" in name or "experts.down_proj" in name
+
+    def _bulk_expert_weight_router(self, params):
+        """Resolve pre-tensor expert routing, including fused checkpoint matches."""
+        expert_mapping, fused_mapping, ignore_suffixes = self._expert_weight_mappings()
+        # The index preserves mapping order, even for ambiguous names. Use it
+        # for planning regardless of how the normal loader searches the list.
+        index = _ExpertMapIndex(expert_mapping)
+        stacked = self._stacked_weight_mapping()
+
+        def route(name):
+            if (
+                "experts." not in name
+                or "rotary_emb.inv_freq" in name
+                or "mtp" in name
+                or "visual" in name
+                or self.config.encoder_only
+            ):
+                return None
+            name = self._normalize_load_weight_name(name)
+            layer_id = get_layer_id(name)
+            if layer_id is not None and not self.start_layer <= layer_id < self.end_layer:
+                return None
+            # The earlier stacked loop cannot claim ordinary mlp.experts keys.
+            if "mlp.experts" not in name and any(
+                source in name and name.replace(source, target) in params
+                for target, source, _ in stacked
+            ):
+                return None
+            fused = self._is_fused_expert_checkpoint_weight(name)
+            mappings = fused_mapping if fused else index.candidates(name)
+            for target, source, expert_id, shard_id in mappings:
+                if source not in name:
+                    continue
+                mapped = name.replace(source, target)
+                if not fused and mapped.endswith(ignore_suffixes) and mapped not in params:
+                    continue
+                return mapped, expert_id, shard_id, fused
+            return None
+
+        return route
+
+    def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
+        stacked_params_mapping = self._stacked_weight_mapping()
+        num_experts = getattr(self.config, "num_experts", None)
+        expert_params_mapping, fused_expert_params_mapping, ignore_suffixes = (
+            self._expert_weight_mappings()
+        )
+        expert_map_index = (
+            _ExpertMapIndex(expert_params_mapping)
+            if envs.SGLANG_EXPERT_MAP_INDEX.get()
+            else None
         )
 
         def load_fused_expert_weights(
@@ -2705,14 +2808,7 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
             if "visual" in name and self.language_model_only:
                 skipped_visual_count += 1
                 continue
-            if "language_model" in name:
-                name = name.replace("model.language_model.", "model.")
-            if ".self_attn." in name:
-                name = name.replace(".self_attn", "")
-            if name.endswith(".k_proj.k_scale"):
-                name = name.replace(".k_proj.k_scale", ".attn.k_scale")
-            elif name.endswith(".v_proj.v_scale"):
-                name = name.replace(".v_proj.v_scale", ".attn.v_scale")
+            name = self._normalize_load_weight_name(name)
 
             if self._load_qwen4_exp_ple_buffer(
                 name, loaded_weight, buffers, loaded_buffers
@@ -2745,9 +2841,7 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
             ):
                 continue
 
-            is_fused_expert = (
-                "experts.gate_up_proj" in name or "experts.down_proj" in name
-            )
+            is_fused_expert = self._is_fused_expert_checkpoint_weight(name)
 
             for param_name, weight_name, shard_id in stacked_params_mapping:
                 if weight_name not in name:
@@ -2768,11 +2862,12 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 break
             else:
                 is_expert_weight = False
-                current_expert_params_mapping = (
-                    fused_expert_params_mapping
-                    if is_fused_expert
-                    else expert_params_mapping
-                )
+                if is_fused_expert:
+                    current_expert_params_mapping = fused_expert_params_mapping
+                elif expert_map_index is not None:
+                    current_expert_params_mapping = expert_map_index.candidates(name)
+                else:
+                    current_expert_params_mapping = expert_params_mapping
                 for mapping in current_expert_params_mapping:
                     param_name, weight_name, expert_id, shard_id = mapping
                     if weight_name not in name:
