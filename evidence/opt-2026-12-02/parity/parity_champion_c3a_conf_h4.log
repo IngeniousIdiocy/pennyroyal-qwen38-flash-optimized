@@ -1,0 +1,50 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+
+=== GATE 1: Cross-Build Logprob Parity (1K / 8K / 48K) ===
+  [short_1k] prompt= 1315 ref_NLL=0.15387 | MTP acc=4.06 vs_self_pf |ΔNLL|=0.03267 mean=0.04600 p99=0.45572 max=1.09435 rep_ok=True
+  [mid_8k  ] prompt=10910 ref_NLL=0.14738 | MTP acc=5.12 vs_self_pf |ΔNLL|=0.01727 mean=0.03699 p99=0.52590 max=1.24551 rep_ok=True
+  [long_48k] prompt=68390 ref_NLL=0.15025 | MTP acc=4.92 vs_self_pf |ΔNLL|=0.01540 mean=0.02405 p99=0.46857 max=1.01477 rep_ok=True
+  [48k_t1.0] tok=512 acc=4.88 vs_self_pf |ΔNLL|=0.04536 mean=0.06627 p99=1.27256 max=4.47148 q=[0.16682, 0.09466, 0.00018, 0.00341] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=4.00 |ΔNLL|=0.01564 mean=0.05356 p95=0.26531 p99=0.62596 max=0.63498
+  [mod4=0] prompt=4500 acc=4.27 |ΔNLL|=0.04255 mean=0.09194 p95=0.30592 p99=1.95467 max=4.55269
+  [mod4=1] prompt=4501 acc=4.57 |ΔNLL|=0.02984 mean=0.04939 p95=0.21719 p99=0.66107 max=1.90533
+  [mod4=2] prompt=4502 acc=4.36 |ΔNLL|=0.00880 mean=0.04372 p95=0.24321 p99=0.61271 max=0.62354
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching + Turn-7 Probe (~63K-70K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63113 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63182 cached=63104 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70119 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70163 cached=70080 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70216 cached=70144 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70305 cached=0 acc=2.33 |ΔNLL|=0.00203 mean=0.07254 p99=0.58533 max=0.94348 rep_ok=True
+
+=== GATE 4 (smoke test, sampled, not a parity gate): HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=3182 (330.8 tok/s) fin=stop canvas=True loop=True node_ok=True rep_ok=True issues=[] err=''
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00644 (cand=0.15387 gold=0.16032) mean=0.02679 p95=0.14139 p99=0.61025 max=0.89575
+  [short_1k MTP     vs GOLD] (informational, not gated) first_diff= 17/256 exact= 23/256 prefix_mean|Δlp|=0.15175 acc=4.06 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00065 (cand=0.14738 gold=0.14804) mean=0.02871 p95=0.17988 p99=0.49927 max=1.38341
+  [mid_8k   MTP     vs GOLD] (informational, not gated) first_diff=  1/256 exact=  5/256 prefix_mean|Δlp|=0.03509 acc=5.12 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00176 (cand=0.15025 gold=0.15201) mean=0.02948 p95=0.20392 p99=0.60734 max=1.35912
+  [long_48k MTP     vs GOLD] (informational, not gated) first_diff=  0/256 exact= 10/256 prefix_mean|Δlp|=0.20070 acc=4.92 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.05356 gold=0.03784 | max: cand=0.63498 gold=0.63571
+  [mod4=0] mean: cand=0.09194 gold=0.04571 | max: cand=4.55269 gold=0.88375
+  [mod4=1] mean: cand=0.04939 gold=0.05840 | max: cand=1.90533 gold=3.91905
+  [mod4=2] mean: cand=0.04372 gold=0.04831 | max: cand=0.62354 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=-0.3472  corr(8k,48k)=-0.0046  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (81.6s) -> <verify>/results/parity_champion_c3a_conf_h4.json ===
+Self-gate failures (1):
+  - G1:48k_t1.0 |ΔNLL|=0.04536 > 0.030
+Gate 4 smoke test (sampled, informational) issues (0):

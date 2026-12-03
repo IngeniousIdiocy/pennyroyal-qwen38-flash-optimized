@@ -1,0 +1,52 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+
+=== GATE 1: Cross-Build Logprob Parity (1K / 8K / 48K) ===
+  [short_1k] prompt= 1315 ref_NLL=0.15344 | MTP acc=3.12 vs_self_pf |ΔNLL|=0.01803 mean=0.04751 p99=0.59298 max=1.19700 rep_ok=True
+  [mid_8k  ] prompt=10910 ref_NLL=0.14548 | MTP acc=3.20 vs_self_pf |ΔNLL|=0.03278 mean=0.06670 p99=2.09185 max=3.20738 rep_ok=True
+  [long_48k] prompt=68390 ref_NLL=0.14629 | MTP acc=3.41 vs_self_pf |ΔNLL|=0.00015 mean=0.01327 p99=0.22738 max=0.33226 rep_ok=True
+  [48k_t1.0] tok=512 acc=2.91 vs_self_pf |ΔNLL|=0.02309 mean=0.05388 p99=0.61983 max=1.66622 q=[0.03766, 0.05382, 0.01205, 0.11201] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=2.82 |ΔNLL|=0.01057 mean=0.03611 p95=0.15856 p99=0.31482 max=0.52787
+  [mod4=0] prompt=4500 acc=2.95 |ΔNLL|=0.00399 mean=0.05131 p95=0.21968 p99=0.51330 max=1.68650
+  [mod4=1] prompt=4501 acc=2.67 |ΔNLL|=0.03251 mean=0.06256 p95=0.22611 p99=0.57135 max=0.76855
+  [mod4=2] prompt=4502 acc=3.05 |ΔNLL|=0.01181 mean=0.04713 p95=0.17712 p99=0.53653 max=1.45381
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching + Turn-7 Probe (~63K-70K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63113 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63182 cached=63104 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70289 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70333 cached=70272 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70409 cached=70272 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70542 cached=0 acc=2.10 |ΔNLL|=0.01774 mean=0.07284 p99=0.49952 max=0.54647 rep_ok=True
+
+=== GATE 4 (smoke test, sampled, not a parity gate): HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=6144 (430.5 tok/s) fin=length canvas=True loop=False node_ok=False rep_ok=False issues=['low_unique_line_ratio=0.148 (22/149)'] err='no <script>...</script> block found'
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00688 (cand=0.15344 gold=0.16032) mean=0.02419 p95=0.13651 p99=0.52122 max=0.95904
+  [short_1k MTP     vs GOLD] (informational, not gated) first_diff= 14/256 exact= 33/256 prefix_mean|Δlp|=0.10499 acc=3.12 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00255 (cand=0.14548 gold=0.14804) mean=0.02414 p95=0.11788 p99=0.59308 max=0.87584
+  [mid_8k   MTP     vs GOLD] (informational, not gated) first_diff=  1/256 exact=  7/256 prefix_mean|Δlp|=0.58127 acc=3.20 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00571 (cand=0.14629 gold=0.15201) mean=0.02443 p95=0.14771 p99=0.60201 max=1.05654
+  [long_48k MTP     vs GOLD] (informational, not gated) first_diff=  0/256 exact=  6/256 prefix_mean|Δlp|=0.24620 acc=3.41 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.03611 gold=0.03784 | max: cand=0.52787 gold=0.63571
+  [mod4=0] mean: cand=0.05131 gold=0.04571 | max: cand=1.68650 gold=0.88375
+  [mod4=1] mean: cand=0.06256 gold=0.05840 | max: cand=0.76855 gold=3.91905
+  [mod4=2] mean: cand=0.04713 gold=0.04831 | max: cand=1.45381 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=-0.2761  corr(8k,48k)=+0.0134  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (90.0s) -> <verify>/results/parity_grp_e_all.json ===
+Self-gate failures (0):
+Gate 4 smoke test (sampled, informational) issues (3):
+  - G4:doom rep=['low_unique_line_ratio=0.148 (22/149)']
+  - G4:doom missing canvas=True loop=False
+  - G4:doom node --check failed (fin=length): no <script>...</script> block found

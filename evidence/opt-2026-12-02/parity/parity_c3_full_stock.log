@@ -1,0 +1,50 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+
+=== GATE 1: Cross-Build Logprob Parity (1K / 8K / 48K) ===
+  [short_1k] prompt= 1315 ref_NLL=0.15668 | MTP acc=4.65 vs_self_pf |ΔNLL|=0.01778 mean=0.03931 p99=0.62902 max=1.87293 rep_ok=True
+  [mid_8k  ] prompt=10910 ref_NLL=0.15065 | MTP acc=2.38 vs_self_pf |ΔNLL|=0.00932 mean=0.08733 p99=0.53321 max=0.53321 rep_ok=True
+  [long_48k] prompt=68390 ref_NLL=0.15326 | MTP acc=4.83 vs_self_pf |ΔNLL|=0.01267 mean=0.02546 p99=0.24761 max=1.47056 rep_ok=True
+  [48k_t1.0] tok=512 acc=4.03 vs_self_pf |ΔNLL|=0.01076 mean=0.03823 p99=0.69807 max=1.01010 q=[0.02632, 0.03124, 0.05103, 0.04434] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=3.92 |ΔNLL|=0.00257 mean=0.04404 p95=0.21267 p99=0.33900 max=0.54292
+  [mod4=0] prompt=4500 acc=3.56 |ΔNLL|=0.01268 mean=0.05138 p95=0.23575 p99=0.70063 max=0.88019
+  [mod4=1] prompt=4501 acc=3.84 |ΔNLL|=0.01893 mean=0.04986 p95=0.19885 p99=0.58388 max=1.09625
+  [mod4=2] prompt=4502 acc=3.43 |ΔNLL|=0.00157 mean=0.04253 p95=0.21623 p99=0.35653 max=0.45434
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching + Turn-7 Probe (~63K-70K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63113 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63182 cached=63104 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70119 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70163 cached=70080 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70289 cached=70144 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70378 cached=0 acc=2.31 |ΔNLL|=0.01328 mean=0.06293 p99=0.39722 max=0.44850 rep_ok=True
+
+=== GATE 4 (smoke test, sampled, not a parity gate): HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=3139 (319.6 tok/s) fin=stop canvas=True loop=True node_ok=True rep_ok=True issues=[] err=''
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00364 (cand=0.15668 gold=0.16032) mean=0.02653 p95=0.16641 p99=0.62134 max=1.25190
+  [short_1k MTP     vs GOLD] (informational, not gated) first_diff=  1/256 exact=  9/256 prefix_mean|Δlp|=0.53575 acc=4.66 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00262 (cand=0.15065 gold=0.14804) mean=0.02385 p95=0.13047 p99=0.47623 max=0.63867
+  [mid_8k   MTP     vs GOLD] (informational, not gated) first_diff= 11/256 exact= 12/256 prefix_mean|Δlp|=0.12427 acc=2.38 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00125 (cand=0.15326 gold=0.15201) mean=0.02521 p95=0.13515 p99=0.57279 max=1.03479
+  [long_48k MTP     vs GOLD] (informational, not gated) first_diff=  0/256 exact=  6/256 prefix_mean|Δlp|=0.40452 acc=4.83 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.04404 gold=0.03784 | max: cand=0.54292 gold=0.63571
+  [mod4=0] mean: cand=0.05138 gold=0.04571 | max: cand=0.88019 gold=0.88375
+  [mod4=1] mean: cand=0.04986 gold=0.05840 | max: cand=1.09625 gold=3.91905
+  [mod4=2] mean: cand=0.04253 gold=0.04831 | max: cand=0.45434 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=-0.3163  corr(8k,48k)=-0.2820  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (82.0s) -> <verify>/results/parity_c3_full_stock.json ===
+Self-gate failures (1):
+  - G1:mid_8k mtp_vs_self mean|Δlp|=0.08733 > 0.07
+Gate 4 smoke test (sampled, informational) issues (0):

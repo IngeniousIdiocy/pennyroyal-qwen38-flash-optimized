@@ -1,0 +1,43 @@
+=== SECTION: hc_tc ===
+GPU: NVIDIA RTX PRO 6000 Blackwell Workstation Edition (SM 12.0, 188 SMs, L2=128 MiB) | working_set >= 512 MiB
+SM clock after spin-up: 2415 MHz
+
+[ROOF] D2D cudaMemcpy (512 MiB): 733.3 us (p10=731.6, p90=735.4) -> 1464.2 GB/s
+
+============================================================================================================================
+[HC_TC] Persistent Tensor-Core HC (`hc_cn_down_up_tc` & `hc_mix_tc`) vs 3-kernel CUDA / Triton (97 calls/rd, 81 rotating copies = 517 MiB)
+============================================================================================================================
+  M | 3-kern/Triton us   97L us | TC fused us    GB/s  %roof   97L us |  speedup   97L delta | TC mix-only us
+-------------------------------------------------------------------------------------------------------------
+  2 |             7.89    765.0 |        9.17     746  50.9%    889.8 |    0.86x   +124.9 us |           7.62
+  4 |            10.09    978.6 |        9.50     736  50.2%    921.1 |    1.06x    -57.5 us |           7.97
+  8 |            13.44   1303.8 |       10.47     695  47.4%   1015.3 |    1.28x   -288.5 us |           9.00
+ 16 |            13.37   1296.9 |       13.52     580  39.6%   1311.1 |    0.99x    +14.3 us |          12.00
+
+=== SECTION: tc_out_fuse --rows 4 8 16 ===
+GPU: NVIDIA RTX PRO 6000 Blackwell Workstation Edition (SM 12.0, 188 SMs, L2=128 MiB) | working_set >= 512 MiB
+SM clock after spin-up: 2415 MHz
+
+[ROOF] D2D cudaMemcpy (512 MiB): 733.0 us (p10=731.2, p90=734.4) -> 1464.8 GB/s
+
+========================================================================================================================
+[SC-GDNQSA] Triton TUNED_M16 table fix & Unified TC GDN/QSA out_proj fusion (SPLIT_K=6/8) vs baselines
+========================================================================================================================
+
+--- 1) Triton SGLANG_SM120_TRITON_W8A16_TUNED_M16 (plain GEMV shapes) ---
+  qsa_indexer     (640,2560) M= 4: Triton_off=  4.10 us ( 406 GB/s) | TUNED_M16=  4.20 us ( 397 GB/s, 27.1% roof) | 0.98x | 12L delta=  +1.2 us
+  qsa_indexer     (640,2560) M= 8: Triton_off=  4.13 us ( 410 GB/s) | TUNED_M16=  4.35 us ( 389 GB/s, 26.6% roof) | 0.95x | 12L delta=  +2.6 us
+  qsa_indexer     (640,2560) M=16: Triton_off=  4.20 us ( 416 GB/s) | TUNED_M16=  4.66 us ( 374 GB/s, 25.5% roof) | 0.90x | 12L delta=  +5.6 us
+  shared_gate_up  (1280,2560) M= 4: Triton_off=  4.56 us ( 726 GB/s) | TUNED_M16=  4.53 us ( 732 GB/s, 50.0% roof) | 1.01x | 48L delta=  -1.7 us
+  shared_gate_up  (1280,2560) M= 8: Triton_off=  4.75 us ( 704 GB/s) | TUNED_M16=  4.82 us ( 693 GB/s, 47.3% roof) | 0.98x | 48L delta=  +3.6 us
+  shared_gate_up  (1280,2560) M=16: Triton_off=  4.92 us ( 693 GB/s) | TUNED_M16=  5.42 us ( 628 GB/s, 42.9% roof) | 0.91x | 48L delta= +24.2 us
+
+--- 2) GDN gated-RMSNorm + out_proj (2560, 6144) x 36 layers ---
+  M= 4: PDL+Triton= 13.93 us | B5_off= 12.90 us | B5_tuned= 15.06 us | TC_sk6= 16.03 us | TC_sk8= 14.43 us (best 1099 GB/s, 75.0% roof) | 36L vs PDL+Tr= +17.9 us, vs B5_off= +54.9 us
+  M= 8: PDL+Triton= 14.07 us | B5_off= 13.39 us | B5_tuned= 15.16 us | TC_sk6= 18.73 us | TC_sk8= 16.37 us (best  976 GB/s, 66.6% roof) | 36L vs PDL+Tr= +82.5 us, vs B5_off=+107.0 us
+  M=16: PDL+Triton= 14.25 us | B5_off= 13.61 us | B5_tuned= 14.73 us | TC_sk6= 24.09 us | TC_sk8= 20.36 us (best  796 GB/s, 54.4% roof) | 36L vs PDL+Tr=+220.0 us, vs B5_off=+243.1 us
+
+--- 3) QSA sigmoid-gate + o_proj (2560, 6144) x 12 layers ---
+  M= 4: sigmoid_mul+Triton= 13.32 us | TC_sk6= 15.98 us | TC_sk8= 14.37 us (best 1104 GB/s, 75.4% roof) | 12L delta= +12.5 us
+  M= 8: sigmoid_mul+Triton= 13.41 us | TC_sk6= 18.11 us | TC_sk8= 15.93 us (best 1003 GB/s, 68.5% roof) | 12L delta= +30.3 us
+  M=16: sigmoid_mul+Triton= 13.55 us | TC_sk6= 22.76 us | TC_sk8= 19.12 us (best  848 GB/s, 57.9% roof) | 12L delta= +66.8 us

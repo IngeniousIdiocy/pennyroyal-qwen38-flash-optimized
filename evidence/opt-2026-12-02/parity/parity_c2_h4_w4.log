@@ -1,0 +1,52 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+
+=== GATE 1: Cross-Build Logprob Parity (1K / 8K / 48K) ===
+  [short_1k] prompt= 1315 ref_NLL=0.15502 | MTP acc=2.12 vs_self_pf |ΔNLL|=0.11948 mean=0.27239 p99=2.50401 max=2.50401 rep_ok=True
+  [mid_8k  ] prompt=10910 ref_NLL=0.14284 | MTP acc=2.23 vs_self_pf |ΔNLL|=0.02871 mean=0.09328 p99=0.53324 max=0.53324 rep_ok=True
+  [long_48k] prompt=68390 ref_NLL=0.15020 | MTP acc=3.61 vs_self_pf |ΔNLL|=0.02087 mean=0.04573 p99=0.75018 max=1.40471 rep_ok=True
+  [48k_t1.0] tok=512 acc=2.68 vs_self_pf |ΔNLL|=0.00140 mean=0.06875 p99=0.88033 max=1.92299 q=[0.14081, 0.00835, 0.06061, 0.06523] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=2.95 |ΔNLL|=0.00236 mean=0.03489 p95=0.19335 p99=0.37479 max=0.41137
+  [mod4=0] prompt=4500 acc=3.15 |ΔNLL|=0.02539 mean=0.04362 p95=0.21215 p99=0.77629 max=0.82750
+  [mod4=1] prompt=4501 acc=3.05 |ΔNLL|=0.02538 mean=0.05209 p95=0.19504 p99=0.85913 max=2.10013
+  [mod4=2] prompt=4502 acc=2.95 |ΔNLL|=0.06079 mean=0.08519 p95=0.22835 p99=0.68696 max=8.06500
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching + Turn-7 Probe (~63K-70K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63113 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63182 cached=63104 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70119 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70163 cached=70080 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70216 cached=70144 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70305 cached=0 acc=2.56 |ΔNLL|=0.00958 mean=0.06646 p99=0.64153 max=0.77853 rep_ok=True
+
+=== GATE 4 (smoke test, sampled, not a parity gate): HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=4162 (323.1 tok/s) fin=stop canvas=True loop=True node_ok=True rep_ok=True issues=[] err=''
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00530 (cand=0.15502 gold=0.16032) mean=0.02327 p95=0.16825 p99=0.41273 max=1.00411
+  [short_1k MTP     vs GOLD] (informational, not gated) first_diff=  2/256 exact=  3/256 prefix_mean|Δlp|=0.40097 acc=2.12 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00520 (cand=0.14284 gold=0.14804) mean=0.02164 p95=0.11710 p99=0.54783 max=1.02497
+  [mid_8k   MTP     vs GOLD] (informational, not gated) first_diff=  5/256 exact=  5/256 prefix_mean|Δlp|=0.22455 acc=2.23 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00181 (cand=0.15020 gold=0.15201) mean=0.02370 p95=0.13881 p99=0.46635 max=0.96186
+  [long_48k MTP     vs GOLD] (informational, not gated) first_diff=  0/256 exact=  3/256 prefix_mean|Δlp|=0.09096 acc=3.61 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.03489 gold=0.03784 | max: cand=0.41137 gold=0.63571
+  [mod4=0] mean: cand=0.04362 gold=0.04571 | max: cand=0.82750 gold=0.88375
+  [mod4=1] mean: cand=0.05209 gold=0.05840 | max: cand=2.10013 gold=3.91905
+  [mod4=2] mean: cand=0.08519 gold=0.04831 | max: cand=8.06500 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=-0.1149  corr(8k,48k)=+0.4481  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (83.3s) -> <verify>/results/parity_c2_h4_w4.json ===
+Self-gate failures (3):
+  - G1:short_1k mtp_vs_self |ΔNLL|=0.11948 > 0.075
+  - G1:short_1k mtp_vs_self mean|Δlp|=0.27239 > 0.14
+  - G1:mid_8k mtp_vs_self mean|Δlp|=0.09328 > 0.07
+Gate 4 smoke test (sampled, informational) issues (0):

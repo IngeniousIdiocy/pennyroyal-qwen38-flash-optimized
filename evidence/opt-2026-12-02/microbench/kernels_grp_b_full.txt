@@ -1,0 +1,183 @@
+files=1 profiler_steps=0 graph_launches=36 kernel_names=181
+  calls   us_total    pct  name
+    432      20547  20.24  void sglang::colaunch::moe_w13tk_shared_down_160t_pdl_kernel<5, true, true>(sglang::colaunch::MoeW13SharedDownParams)
+    432      12144  11.96  void sglang::colaunch::moe_w2_from_logits_v9_pdl_kernel<3, 8, true>(sglang::colaunch::MoeW2FromLogitsParams)
+    360      11038  10.87  void sglang::rowwise_fp8_w8a16_gemv_with_bf16_aux_kernel<4, true, true>(sglang::RowwiseFp8WithBf16AuxParams)
+    139       6794   6.69  void sglang::rowwise_fp8_gemv_warp_kernel<4, true, 4, true>(sglang::RowwiseFp8GemvParams)
+    982       6375   6.28  void sglang::hc_mix_up_gate_1warp_u2_fp8_kernel<4, 14, true, true, true, true>(sglang::HcMixSm120Params)
+    971       5528   5.45  void sglang::hc_mix_down_640t_fp8_kernel<4, true, true, true>(sglang::HcMixSm120Params)
+    416       5240   5.16  _w8a16_gemv_kernel
+     47       3773   3.72  void sglang::rowwise_fp8_gemv_warp_kernel<1, true, 8, true>(sglang::RowwiseFp8GemvParams)
+    432       2732   2.69  void sglang::colaunch::moe_router_shared_up_160t_pdl_kernel<4, true, true>(sglang::colaunch::MoeRouterSharedUpParams)
+    324       1967   1.94  kernel_cutlass_gdn_decode_bf16state_mtp_ilp4_kernel_tensorptrbf16gmemalign32o48128128786432163841281_tensorptrbf16gmemalign32o111128786432163841281_4_8_16_tensorptrf32gmemalign32o481_tens_0
+    952       1956   1.93  void sglang::hc_cn_apply_norm_precomputed_kernel<4, 2560, true>(__nv_bfloat16 const*, __nv_bfloat16 const*, float const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, float)
+      9       1932   1.90  _wait_host_signal_kernel
+     48       1779   1.75  void sglang::moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, true, 1, false, 6, false>(std::conditional<false, sglang::MoeW4A16W13WithTopkVtParams, sglang::MoeW4A16W13WithTopkParams>::type)
+    130       1651   1.63  void sglang::rowwise_fp8_gemv_1row_cta_kernel<4, true, true>(sglang::RowwiseFp8GemvParams)
+     28       1314   1.29  void sglang::bf16_moe_w13_swiglu_up_first_kernel<true>(sglang::Bf16MoeW13Params)
+    324       1155   1.14  kernel_cutlass_kernel_flashinfergdn_kernelsgdn_decode_bf16_wy_output_onlyGdnDecodeKernel_object_at__tensorptrbf16gmemalign16o141612840960102401281_tensorptrbf16gmemalign16o141612840960102_0
+    324       1037   1.02  _causal_conv1d_update_kernel
+    130        970   0.96  void sglang::qsa_index_q_prep_kernel<__nv_bfloat16, 128, true, true>(sglang::QsaIndexQPrepParams)
+     48        946   0.93  void sglang::moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, true, 2, false, true, false>(sglang::MoeW4A16W2Params)
+    130        742   0.73  void sglang::rowwise_fp8_gemv_zeroloop_1row_kernel<4, true, 5, true>(sglang::RowwiseFp8GemvParams)
+    130        734   0.72  void sglang::qsa_index_k_compress_kernel<__nv_bfloat16, 128, true, true>(sglang::QsaIndexKCompressParams)
+     28        679   0.67  void sglang::bf16_moe_w2_reduce_kernel<10, true>(sglang::Bf16MoeW2Params)
+     36        446   0.44  kernel_cutlass_kernel_flashinfergdn_kernelsdelta_rule_dsldelta_rule_cp_sm120CPDeltaRulePrefillSm120_object_at__tensorptrf32gmemalign16o1_CopyAtom_ThrID10_TVLayoutSrc1409601_TVLayoutDst140_0
+     20        445   0.44  void sglang::bf16_gemv_k2560_1row_320_kernel<4, true>(sglang::Bf16GemvParams)
+    117        434   0.43  kernel_kernel
+     72        381   0.38  void sglang::hc_mix_up_gate_pdl_all5_fp8_kernel<1, true, true, true>(sglang::HcMixSm120Params)
+    108        379   0.37  void sglang::qsa_sparse_gqa_decode_v3_sm120_kernel<8, true, true>(sglang::QsaSparseGqaDecodeParams)
+     36        366   0.36  kernel_cutlass_kernel_flashinfergdn_kernelsdelta_rule_dsldelta_rule_cp_sm120CPDeltaRuleMNPrecomputeSm120_object_at__tensorptrf32gmemalign16o1_CopyAtom_ThrID10_TVLayoutSrc151201_TVLayoutDs_0
+    148        345   0.34  _fused_qk_rmsnorm_rope_gate_kernel
+     72        333   0.33  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, 
+     36        288   0.28  kernel_cutlass_kernel_flashinfergdn_kernelsdelta_rule_dsldelta_rule_cp_sm120CPDeltaRuleFixupHmmaSm120_object_at__tensorptrf32gmemalign128oi641i64i64_tensorptrf32gmemalign128oi641i64i64_te_0
+    148        281   0.28  void sglang::kvcache_fp8_store_kernel<8, false, true, long>(sglang::StoreKVCacheFp8Params)
+     49        274   0.27  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, 
+    213        258   0.25  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#4}::operator()() const::{lambda(long)#1}, std::array<char*, 2ul>, 4, 
+    143        238   0.23  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c1
+     18        223   0.22  void sglang::rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144_kernel<1, true, true>(sglang::RowwiseFp8SigmoidMulK6144Params)
+     49        213   0.21  void sglang::mxfp8_gemv_silu::rowwise_fp8_w8a16_gemv_silu_k2560_kernel<4, true, true>(sglang::RowwiseFp8W8A16GemvSiluParams)
+     27        204   0.20  void sglang::router_gemv_topk10_fused_128_320t_pdl_kernel<1, true>(sglang::RouterGemvTopkParams)
+     74        176   0.17  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1}, std::array<char*, 2ul>, 4,
+     48        171   0.17  void sglang::router_gemv_128_320t_pdl_kernel<4, true>(sglang::RouterGemvTopkParams)
+     19        150   0.15  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)
+     49        145   0.14  void sglang::rowwise_fp8_gemv_k640_4row_kernel<4, true, true>(sglang::RowwiseFp8GemvParams)
+     75        140   0.14  void at::native::(anonymous namespace)::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<c10::BFloat16, unsigned int>, at::cuda::detail::TensorInfo<c10::BFloat16 const, unsi
+    117        137   0.14  void sglang::fast_topk_detail::fast_topk_splitk_hist_kernel<512, true>(sglang::fast_topk_detail::FastTopKSplitKParams)
+    130        129   0.13  _fused_sigmoid_mul_kernel
+     27        128   0.13  void sglang::mxfp8_gemv_silu::rowwise_fp8_w8a16_gemv_silu_k2560_kernel<1, true, true>(sglang::RowwiseFp8W8A16GemvSiluParams)
+     27        126   0.12  void sglang::hc_mix_cn_down_640t_fp8_kernel<1, false, true, true>(sglang::HcMixCnSm120Params)
+    117        125   0.12  void sglang::fast_topk_detail::fast_topk_splitk_collect_kernel<512, true>(sglang::fast_topk_detail::FastTopKSplitKParams)
+     76        120   0.12  _fused_gate_sigmoid_mul_add_kernel
+     36        120   0.12  kernel_cutlass_kernel_flashinfergdn_kernelsdelta_rule_dsldelta_rule_cp_sm120CPDeltaRuleTPrecomputeSm120_object_at__CopyAtom_ThrID10_TVLayoutSrc1409601_TVLayoutDst1409601_Valuetypebf16_ten_0
+     14        119   0.12  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_put_kernel_impl<at::native::OpaqueType<2> >(at::TensorIterator&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, 
+    117        111   0.11  void sglang::fast_topk_detail::fast_topk_splitk_refine_kernel<512, true>(sglang::fast_topk_detail::FastTopKSplitKParams)
+     27        111   0.11  void sglang::hc_mix_cn_down_640t_fp8_kernel<1, true, true, true>(sglang::HcMixCnSm120Params)
+    145        107   0.11  void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul> >(int, at::native::FillFunctor<long>, std::array<char*, 1ul>)
+     78        106   0.10  void sglang::grouped_gemma_rmsnorm_kernel<2560l, true, __nv_bfloat16>(sglang::GroupedGemmaRMSNormParams)
+     27         99   0.10  void sglang::qsa_sparse_gqa_decode_v3_sm120_kernel<8, false, true>(sglang::QsaSparseGqaDecodeParams)
+     44         94   0.09  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, 
+     36         93   0.09  _causal_conv1d_fwd_kernel
+     36         86   0.09  void at::native::index_elementwise_kernel<128, 4, at::native::index_copy_kernel_impl<at::native::OpaqueType<2> >(at::TensorIterator&, long, long, long)::{lambda(int)#1}>(long, at::native::index_copy_kernel_impl<at::nativ
+     72         81   0.08  void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctor_add<long>, std::array<char*, 3ul> >(int, at::native::CUDAFunctor_add<long>, std::array<char*, 3ul>)
+     28         77   0.08  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::BFloat16> >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::BFloat16> const&)::{lambda(int)#1}>(in
+     72         74   0.07  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#3}::operator()() const::{lambda(int)#1}, std::array<char*, 2ul>, 4, T
+     65         74   0.07  void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char*, 2ul> >(int, at::native::CUDAFunctorOnSelf_add<long>, std::array<char*, 2ul>)
+     27         70   0.07  void sglang::rowwise_fp8_gemv_k640_4row_kernel<1, true, true>(sglang::RowwiseFp8GemvParams)
+     10         68   0.07  _copy_ple_staged_rows_kernel
+     72         67   0.07  l2norm_fwd_kernel
+     58         66   0.06  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::where_kernel_impl(at::TensorIterator&)::{lambda()#1}::operator()() const::{lambda()#4}::operator()() const
+     57         64   0.06  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<long> >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<long> const&)::{lambda(int)#1}>(int, at::native::gpu
+     11         63   0.06  void sglang::hc_mix_down_640t_fp8_kernel<4, false, true, true>(sglang::HcMixSm120Params)
+     58         61   0.06  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#4}::operator()() const::{lambda(lon
+     28         60   0.06  kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64256025601_tensorptrbf16gmemalign16o25601_tensorptrbf16gmemalign128oi64256025601___T_0
+     47         59   0.06  void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(anonymous namespace)::TensorListMetadata<2>, at::native::(anonymous namespace)::UnaryOpFunctor<long, 2, 1, 1>, at::native::Copy<long, long> >
+     28         58   0.06  kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi6410240102401_tensorptrbf16gmemalign16o102401_tensorptrbf16gmemalign128oi641024010240_0
+     36         52   0.05  _qsa_graph_row_metadata_kernel
+     18         48   0.05  void sglang::hc_mix_down_640t_fp8_kernel<1, true, true, true>(sglang::HcMixSm120Params)
+     40         45   0.04  void at::native::vectorized_elementwise_kernel<2, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() con
+     32         43   0.04  void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long> >::Policy1000, long const*, long*, at_cuda_detail::cub::ScanTileState
+     24         42   0.04  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_put_kernel_impl<at::native::OpaqueType<8> >(at::TensorIterator&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, 
+     36         41   0.04  void at::native::vectorized_elementwise_kernel<4, at::native::bfloat16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda(float)#1}, std::array<char*, 2ul> >(int, at::native::bfloat16_copy_kernel_cuda(at::TensorIteratorB
+      9         40   0.04  _fused_conv_window_scatter_with_mask_kernel
+     39         40   0.04  void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<long>(at::TensorIteratorBase&, at::native::(anonymous namespace)::OpType, long)::{lambda(long)#1}, std::array<char*, 2ul> >(int, at::nat
+     36         40   0.04  void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<int>(at::TensorIteratorBase&, at::native::(anonymous namespace)::OpType, int)::{lambda(int)#1}, std::array<char*, 2ul> >(int, at::native
+     36         39   0.04  fused_gdn_gating_kernel
+     36         39   0.04  void at::native::vectorized_elementwise_kernel<4, at::native::exp_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#2}::operator()() const::{lambda(float)#1}, std::array<char*, 2ul> >(int,
+     20         39   0.04  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorB
+     20         37   0.04  void at::native::index_elementwise_kernel<128, 4, at::native::index_copy_kernel_impl<at::native::OpaqueType<4> >(at::TensorIterator&, long, long, long)::{lambda(int)#1}>(long, at::native::index_copy_kernel_impl<at::nativ
+     36         36   0.04  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() con
+     45         35   0.03  memcpy32_post
+     29         34   0.03  void at::native::vectorized_elementwise_kernel<2, at::native::(anonymous namespace)::where_kernel_impl(at::TensorIterator&)::{lambda()#1}::operator()() const::{lambda()#4}::operator()() const::{lambda(bool, unsigned long
+     13         34   0.03  _sparse_gqa_prefill
+     36         34   0.03  _qsa_graph_layout_kernel
+     20         34   0.03  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::CompareFunctor<long> >(at::TensorIteratorBase&, at::native::(anonymous namespace)::CompareFunctor<long> co
+     40         33   0.03  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)
+     19         32   0.03  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::where_kernel_impl(at::TensorIterator&)::{lambda()#1}::operator()() const::{lambda()#2}::operator()() const
+     10         31   0.03  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::BFloat16, at::native::func_wrapper_t<c10::BFloat16, at::native::sum_functor<c10::BFloat16, float, c10::BFloat16>::operator()(at::TensorIterator&)::{lambda(
+     27         29   0.03  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char*, 2ul> >(int, at::native::CUDAFunctorOnSelf_add<int>, std::array<char*, 2ul>)
+     18         28   0.03  _draft_topk1_partial_argmax_kernel
+      9         28   0.03  build_tree_efficient(long*, long*, long*, bool*, long*, long*, long*, long*, int, int, int, int)
+     21         27   0.03  void at::native::vectorized_elementwise_kernel<2, at::native::BUnaryFunctor<long, long, long, at::native::binary_internal::div_floor_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{lambda()#4}::o
+     25         26   0.03  void at::native::vectorized_elementwise_kernel<2, at::native::AUnaryFunctor<long, long, long, at::native::binary_internal::MulFunctor<long> >, std::array<char*, 2ul> >(int, at::native::AUnaryFunctor<long, long, long, at:
+     18         25   0.02  _draft_topk1_finalize_kernel
+     32         25   0.02  void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, true> >(at_cuda_detail::cub::ScanTileState<long, true>, int)
+     18         24   0.02  _fused_mamba_state_scatter_with_mask_kernel
+     10         24   0.02  void sglang::hc_combine_gate_kernel<4l, 2560l, true, __nv_bfloat16>(sglang::HcCombineSplitParams)
+     10         23   0.02  void at::native::(anonymous namespace)::conv_depthwise2d_forward_kernel_generic<c10::BFloat16, int>(torch::headeronly::detail::GenericPackedTensorAccessor<torch::headeronly::detail::TensorAccessor<c10::ArrayRef<long>, c1
+      9         22   0.02  _expand_qsa_block_indices_kernel
+     18         21   0.02  void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(anonymous namespace)::TensorListMetadata<2>, at::native::(anonymous namespace)::UnaryOpFunctor<int, 2, 1, 1>, at::native::Copy<int, int> >(at
+     18         21   0.02  void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<bool, bool, bool, at::native::BitwiseAndFunctor<bool> >, std::array<char*, 3ul> >(int, at::native::BinaryFunctor<bool, bool, bool, at::native::B
+     12         20   0.02  void at::native::(anonymous namespace)::indexSelectSmallIndex<int, long, unsigned int, 1, 1, -2>(at::cuda::detail::TensorInfo<int, unsigned int>, at::cuda::detail::TensorInfo<int const, unsigned int>, at::cuda::detail::T
+     13         20   0.02  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::where_kernel_impl(at::TensorIterator&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(bool, unsigned int,
+     29         20   0.02  void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#4}::operato
+     29         20   0.02  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul> >(int, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>)
+     11         19   0.02  void at::native::(anonymous namespace)::indexSelectSmallIndex<long, long, unsigned int, 1, 1, -2>(at::cuda::detail::TensorInfo<long, unsigned int>, at::cuda::detail::TensorInfo<long const, unsigned int>, at::cuda::detail
+      9         19   0.02  void VerifyTreeGreedy<int, long>(int*, int*, int*, long*, long*, long*, long*, long*, unsigned int, unsigned int, unsigned int)
+     21         18   0.02  void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<long, long, bool, at::native::(anonymous namespace)::CompareEqFunctor<long> >, std::array<char*, 2ul> >(int, at::native::AUnaryFunctor<long, lon
+      9         18   0.02  _verify_lookup_ids_kernel
+     20         18   0.02  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul> >(int, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>)
+      9         18   0.02  _gather_rows_kernel
+     20         18   0.02  void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> >, std::array<char*, 3ul> >(int, at::native::BinaryF
+     10         17   0.02  void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned int, 3, 64, 64>(at::native::(anonymous namespace)::OpaqueType<2u>*, at::native::(anonymous namespace
+     10         16   0.02  _scatter_rows_kernel
+     11         16   0.02  void at::native::unrolled_elementwise_kernel<at::native::CUDAFunctor_add<long>, std::array<char*, 3ul>, 4, TrivialOffsetCalculator<2, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithC
+      1         15   0.01  void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, float, at::native::(anonymous namespace)::SoftMaxForwardEpilogue>(float*, float const*, int)
+      9         15   0.01  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<bool, at::native::func_wrapper_t<bool, at::native::or_kernel_cuda(at::TensorIterator&)::{lambda()#1}::operator()() const::{lambda()#12}::operator()() const::{la
+     13         14   0.01  _qsa_prefill_all_visible_indices_kernel
+      9         14   0.01  void at::native::(anonymous namespace)::indexSelectSmallIndex<int, long, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<int, unsigned int>, at::cuda::detail::TensorInfo<int const, unsigned int>, at::cuda::detail::T
+     11         13   0.01  compute_position_kernel
+     13         13   0.01  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<long, long, long, at::native::maximum_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{lamb
+     10         12   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::silu_kernel(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{lambda()#6}::operator()() const::{lambda(c10::BFloat16)#1}, st
+     12         12   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::CompareFunctor<long>, std::array<char*, 3ul> >(int, at::native::(anonymous namespace)::CompareFunctor<long>, std::array<char*, 3ul>)
+     10         11   0.01  void at::native::(anonymous namespace)::indexSelectSmallIndex<long, long, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<long, unsigned int>, at::cuda::detail::TensorInfo<long const, unsigned int>, at::cuda::detail
+      9         11   0.01  void at::native::(anonymous namespace)::indexSelectSmallIndex<float, long, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<float, unsigned int>, at::cuda::detail::TensorInfo<float const, unsigned int>, at::cuda::det
+     10         11   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#4}::operator()() const::{lambda(c10::BFloat16)#1}, std::array<char*,
+     10         11   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::sqrt_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#4}::operator()() const::{lambda(c10::BFloat16)#1}, std::array<char*, 2u
+     10         11   0.01  void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned int, 2, 128, 1, 16, 8>(char*, at::native::(anonymous namespace)::CatArrInputTensorMetadat
+      1         11   0.01  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MaxOps<float>, unsigned int, float, 4, 4> >(at::native::ReduceOp<float, at::native::MaxOps<float>, unsigned int, float, 4, 4>)
+      9         10   0.01  assign_draft_cache_locs_contiguous
+      9         10   0.01  _qwen4_ngram_hash_kernel
+     11         10   0.01  void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 2, 128, 1, 16, 2>(char*, at::native::(anonymous namespace)::CatArrInputTensorMetadat
+     10         10   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::sign_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::BFloat16)#1}, std::array<char*, 2u
+      9         10   0.01  _wait_gpu_ready_kernel
+      9         10   0.01  _fused_commit_track_indices_kernel
+     10         10   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() con
+      9         10   0.01  void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(anonymous namespace)::TensorListMetadata<2>, at::native::(anonymous namespace)::CopyFunctor<int, long, 2, 1, 1>, at::native::Copy<int, long> 
+      9          9   0.01  _signal_gpu_ready_kernel
+      9          9   0.01  _fused_replay_state_indices_kernel
+      9          9   0.01  void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 2, 128, 1, 16>(at::native::(anonymous namespace)::OpaqueType<8u>*, at::native::
+     10          9   0.01  void sglang::hc_combine_apply_kernel<4l, 2560l, true, __nv_bfloat16>(sglang::HcCombineSplitParams)
+     10          9   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> >, std::array<char*, 2ul> >(int, at::native::BUnaryF
+     10          8   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::AbsFunctor<c10::BFloat16>, std::array<char*, 2ul> >(int, at::native::AbsFunctor<c10::BFloat16>, std::array<char*, 2ul>)
+     10          8   0.01  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)
+      9          8   0.01  assign_extend_cache_locs_uniform
+      9          8   0.01  fill_bonus_tokens
+      6          7   0.01  void at::native::vectorized_elementwise_kernel<2, at::native::BUnaryFunctor<long, long, long, at::native::remainder_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{lambda()#4}::operator()() const
+      2          6   0.01  void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<2>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, 
+      1          6   0.01  void sglang::router_gemv_topk10_fused_128_320t_pdl_kernel<4, true>(sglang::RouterGemvTopkParams)
+      4          6   0.01  void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, 
+      5          5   0.00  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<long, long, long, at::native::binary_internal::MulFunctor<long> > >(at::TensorIteratorBase&, at::native::BinaryFunc
+      1          4   0.00  _fused_slot_clear_kernel
+      3          4   0.00  void at::native::(anonymous namespace)::searchsorted_cuda_kernel<long, long>(long*, long const*, long const*, long const*, long, long, long, bool, bool)
+      2          3   0.00  void at::native::_assert_async_cuda_kernel<bool>(bool const*, at::native::Msg)
+      3          3   0.00  void at::native::vectorized_elementwise_kernel<2, at::native::BinaryFunctor<long, long, long, at::native::BitwiseXorFunctor<long> >, std::array<char*, 3ul> >(int, at::native::BinaryFunctor<long, long, long, at::native::B
+      2          3   0.00  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<long, long, long, at::native::remainder_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{la
+      2          3   0.00  void at::native::tensor_kernel_scan_innermost_dim_with_indices<long, std::greater_equal<long> >(long const*, long*, long*, int, int, unsigned int, unsigned int, long, std::greater_equal<long>)
+      2          2   0.00  void at::native::(anonymous namespace)::CatArrayBatchedCopy_contig<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 1, 128, 1>(at::native::(anonymous namespace)::OpaqueType<8u>*, at::native::(anonymous na
+      1          2   0.00  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_put_kernel_impl<at::native::OpaqueType<4> >(at::TensorIterator&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, 
+      2          2   0.00  void compute_cuda_kernel<long>(long const*, long const*, long*, long, long)
+      2          2   0.00  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<bool, bool, bool, at::native::BitwiseAndFunctor<bool> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<bool, 
+      2          2   0.00  void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 2, 64, 64>(at::native::(anonymous namespace)::OpaqueType<8u>*, at::native::(anonymous namespace
+      2          2   0.00  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<int>, std::array<char*, 3ul> >(int, at::native::CUDAFunctor_add<int>, std::array<char*, 3ul>)
+      2          2   0.00  alloc_extend_kernel
+      2          2   0.00  void at::native::vectorized_elementwise_kernel<2, at::native::BinaryFunctor<long, long, long, at::native::minimum_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::operator()() const::{lambda()#4}::operator()() const::
+      1          2   0.00  write_req_to_token_pool_triton
+      1          2   0.00  void at_cuda_detail::cub::detail::select::DeviceSelectSweepKernel<at_cuda_detail::cub::detail::select::policy_hub<long, bool, int, false, (at_cuda_detail::cub::SelectImpl)0>::Policy1000, thrust::THRUST_300001_SM_750_800_
+      2          2   0.00  void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operato
+      1          1   0.00  void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 1, 128, 1, 16>(at::native::(anonymous namespace)::OpaqueType<8u>*, at::native::
+      1          1   0.00  assign_req_to_token_pool
+      1          1   0.00  get_last_loc_kernel
+      1          1   0.00  void at_cuda_detail::cub::detail::reduce::DeviceReduceSingleTileKernel<at_cuda_detail::cub::detail::reduce::policy_hub<int, unsigned long long, cuda::std::__4::plus<void> >::Policy1000, thrust::THRUST_300001_SM_750_800_8
+      1          1   0.00  void at::native::unrolled_elementwise_kernel<at::native::BinaryFunctor<long, long, bool, at::native::(anonymous namespace)::CompareEqFunctor<long> >, std::array<char*, 3ul>, 4, TrivialOffsetCalculator<2, unsigned int>, T
+      1          1   0.00  void at_cuda_detail::cub::detail::scan::DeviceCompactInitKernel<at_cuda_detail::cub::ScanTileState<int, true>, int*>(at_cuda_detail::cub::ScanTileState<int, true>, int, int*)

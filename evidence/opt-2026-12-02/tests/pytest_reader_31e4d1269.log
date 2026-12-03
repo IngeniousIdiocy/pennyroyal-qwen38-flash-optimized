@@ -1,0 +1,64 @@
+.....F...............................................                    [100%]
+=================================== FAILURES ===================================
+____________________ test_serve_uses_own_python_environment ____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x72b483f15700>
+tmp_path = PosixPath('/tmp/pytest-of-<user>/pytest-2/test_serve_uses_own_python_env0')
+
+    def test_serve_uses_own_python_environment(monkeypatch, tmp_path):
+        _snapshot, cuda_home = _prepare_serve(monkeypatch, tmp_path)
+        args = SimpleNamespace(
+            data_dir=str(tmp_path),
+            context=131_072,
+            host="127.0.0.1",
+            port=30000,
+            api_key=None,
+            sglang_args=["--", "--log-level", "info"],
+        )
+        executed = {}
+    
+        def capture(path, command, environment):
+            executed.update(path=path, command=command, environment=environment)
+    
+        monkeypatch.setattr(cli.os, "execve", capture)
+    
+        cli._serve(args)
+    
+        assert executed["path"] == sys.executable
+        assert executed["command"][:3] == [
+            sys.executable,
+            "-m",
+            "sglang.launch_server",
+        ]
+        assert executed["command"][-2:] == ["--log-level", "info"]
+        assert "--" not in executed["command"]
+        assert executed["environment"]["PATH"].split(cli.os.pathsep)[0] == str(
+            cli.Path(sys.executable).parent
+        )
+>       assert executed["environment"]["MAX_JOBS"] == "1"
+E       AssertionError: assert '4' == '1'
+E         
+E         - 1
+E         + 4
+
+tools/ple_nvme/ssd_stream/tests/test_cli.py:133: AssertionError
+----------------------------- Captured stdout call -----------------------------
+Free 48 GB of RAM. Keep the speed.
+GPU: RTX PRO 6000 Blackwell
+Compute capability: 12.0
+Model: garnermccloud/Qwen3.8-Flash-Next-NVFP4-SSD-Stream@aaaaaaaaaaaa
+Data: /tmp/pytest-of-<user>/pytest-2/test_serve_uses_own_python_env0
+API: http://127.0.0.1:30000/v1
+=============================== warnings summary ===============================
+tests/test_pennyroyal.py::test_registration_accepts_modified_runtime_sources
+  <repo>/.venv/lib/python3.12/site-packages/flashinfer/cute_dsl/availability.py:136: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+tests/test_pennyroyal.py: 14 warnings
+  <repo>/.venv/lib/python3.12/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tools/ple_nvme/ssd_stream/tests/test_cli.py::test_serve_uses_own_python_environment
+1 failed, 52 passed, 15 warnings in 6.44s

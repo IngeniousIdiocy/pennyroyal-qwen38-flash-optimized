@@ -1,0 +1,54 @@
+[transformers] You are using a model of type `qwen4_exp` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+
+=== GATE 1: Cross-Build Logprob Parity (1K / 8K / 48K) ===
+  [short_1k] prompt= 1315 ref_NLL=0.16366 | MTP acc=3.51 vs_self_pf |ΔNLL|=0.01124 mean=0.02927 p99=0.44472 max=1.67951 rep_ok=True
+  [mid_8k  ] prompt=10910 ref_NLL=0.14703 | MTP acc=1.94 vs_self_pf |ΔNLL|=0.07860 mean=0.14862 p99=0.96818 max=0.96818 rep_ok=True
+  [long_48k] prompt=68390 ref_NLL=0.14942 | MTP acc=3.46 vs_self_pf |ΔNLL|=0.01006 mean=0.02728 p99=0.45135 max=0.50017 rep_ok=True
+  [48k_t1.0] tok=512 acc=3.24 vs_self_pf |ΔNLL|=0.01140 mean=0.03160 p99=0.61213 max=0.88805 q=[0.02801, 0.0182, 0.01062, 0.06959] rep_ok=True
+
+=== GATE 2: 4-Residue QSA >4.5K Parity + Needle ===
+  [NEEDLE] ok=True prompt=5513 out='ORBITAL-QUARTZ-4918'
+  [mod4=3] prompt=4499 acc=3.05 |ΔNLL|=0.02381 mean=0.05149 p95=0.18420 p99=0.36228 max=4.11338
+  [mod4=0] prompt=4500 acc=3.31 |ΔNLL|=0.02886 mean=0.04553 p95=0.19768 p99=0.81430 max=2.29317
+  [mod4=1] prompt=4501 acc=2.59 |ΔNLL|=0.00336 mean=0.05851 p95=0.25467 p99=0.36833 max=0.59813
+  [mod4=2] prompt=4502 acc=2.95 |ΔNLL|=0.00776 mean=0.03877 p95=0.24478 p99=0.32899 max=0.38791
+
+=== GATE 3: 6-Turn <think>-Stripping Radix+Mamba Branching + Turn-7 Probe (~63K-70K) ===
+  [Turn 1] prompt=63088 cached=    0 out=512 fin=length rep_ok=True issues=[]
+  [Turn 2] prompt=63196 cached=63040 out=512 fin=length rep_ok=True issues=[]
+  [Turn 3] prompt=63265 cached=63168 out=512 fin=length rep_ok=True issues=[]
+  [Turn 4] prompt=70202 cached=63232 out=512 fin=length rep_ok=True issues=[]
+  [Turn 5] prompt=70246 cached=70144 out=512 fin=length rep_ok=True issues=[]
+  [Turn 6] prompt=70299 cached=70208 out=512 fin=length rep_ok=True issues=[]
+  [Turn 7 WARM->COLD PARITY] prompt=70388 cached=0 acc=2.10 |ΔNLL|=0.00590 mean=0.07687 p99=0.60860 max=0.64124 rep_ok=True
+
+=== GATE 4 (smoke test, sampled, not a parity gate): HTML/JS Codegen + node --check ===
+  [DOOM HTML] tok=3007 (292.7 tok/s) fin=stop canvas=True loop=True node_ok=False rep_ok=True issues=[] err='/tmp/tmpth31xm5p.js:25\nfor(let i=0;i<cw;i++){let a=ang-fov/2+fov*i/cw,rd=Math.cos(a)*hw+Math.sin(a)*hh;let dx=rd*hw,dy=rd*hh,sx=px,sy=py,mx=sx|0,my=sy|0,dx0=Math.abs(1/dx),dy0=Math.abs(1/dy),sx0,dx1,sy0,dy1;if(dx<0){sx=-1;dx1=dx0-sx0=dx0;mx+=sx0=0;}else{sx=1;dx0=sx0=dx0;mx+=sx0=0;}\n                 '
+
+=== GATE 5: Static SM120 CUDA __ldg Coherence Audit ===
+  [STATIC AUDIT] dynamic __ldg findings=0
+  [FOREACH_COPY TEST] ok=True err=''
+
+================ CROSS-BUILD DIFF VS STOCK GOLDEN ================
+  [short_1k PREFILL vs GOLD] |ΔNLL|=0.00334 (cand=0.16366 gold=0.16032) mean=0.03162 p95=0.16283 p99=0.68093 max=2.79414
+  [short_1k MTP     vs GOLD] (informational, not gated) first_diff=  1/256 exact= 14/256 prefix_mean|Δlp|=0.29942 acc=3.51 vs 3.28
+  [mid_8k   PREFILL vs GOLD] |ΔNLL|=0.00100 (cand=0.14703 gold=0.14804) mean=0.02657 p95=0.14498 p99=0.47608 max=1.25651
+  [mid_8k   MTP     vs GOLD] (informational, not gated) first_diff= 17/256 exact= 17/256 prefix_mean|Δlp|=0.12168 acc=1.94 vs 3.51
+  [long_48k PREFILL vs GOLD] |ΔNLL|=0.00259 (cand=0.14942 gold=0.15201) mean=0.02325 p95=0.15215 p99=0.38275 max=0.95743
+  [long_48k MTP     vs GOLD] (informational, not gated) first_diff= 71/256 exact=220/256 prefix_mean|Δlp|=0.00891 acc=3.46 vs 3.51
+  --- QSA-4K 4-residue max |Δlp| (cand vs gold) ---
+  [mod4=3] mean: cand=0.05149 gold=0.03784 | max: cand=4.11338 gold=0.63571
+  [mod4=0] mean: cand=0.04553 gold=0.04571 | max: cand=2.29317 gold=0.88375
+  [mod4=1] mean: cand=0.05851 gold=0.05840 | max: cand=0.59813 gold=3.91905
+  [mod4=2] mean: cand=0.03877 gold=0.04831 | max: cand=0.38791 gold=1.58394
+  [CROSS-CONTEXT CORR vs GOLD] corr(1k,8k)=+0.0081  corr(8k,48k)=+0.5231  (systematic bug > +0.35)
+  CROSS-BUILD VERDICT: PASS (0 failures)
+
+=== PARITY VERIFICATION SUITE COMPLETE (82.5s) -> <verify>/results/parity_b4_draft_fp4.json ===
+Self-gate failures (2):
+  - G1:mid_8k mtp_vs_self |ΔNLL|=0.0786 > 0.035
+  - G1:mid_8k mtp_vs_self mean|Δlp|=0.14862 > 0.07
+Gate 4 smoke test (sampled, informational) issues (1):
+  - G4:doom node --check failed (fin=stop): /tmp/tmpth31xm5p.js:25
+for(let i=0;i<cw;i++){let a=ang-fov/2+fov*i/cw,rd=Math.cos(a)*hw+Math.sin(a)*hh;let dx=rd*hw,dy=rd*hh,sx=px,sy=py,mx=sx|0,my=sy|0,dx0=Math.abs(1/dx),dy0=Math.abs(1/dy),sx0,dx1,sy0,dy1;if(dx<0){sx=-1;dx1=dx0-sx0=dx0;mx+=sx0=0;}else{sx=1;dx0=sx0=dx0;mx+=sx0=0;}
+                 

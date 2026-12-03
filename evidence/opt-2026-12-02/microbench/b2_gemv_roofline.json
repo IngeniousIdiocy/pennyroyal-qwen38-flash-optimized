@@ -1,0 +1,2196 @@
+{
+  "timestamp": "2026-12-02T22:27:24Z",
+  "gpu": {
+    "name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "cc": "12.0",
+    "sms": 188,
+    "total_mem_gb": 102.61,
+    "nvidia_smi": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 621.14, 600.00 W, 3090 MHz, 14001 MHz, 24.80",
+    "torch_version": "2.13.0+cu130",
+    "triton_pdl": false
+  },
+  "d2d_roof": {
+    "256MiB": {
+      "size_mib": 256,
+      "bytes_transferred_per_copy": 536870912,
+      "eager_median_ms": 0.3673,
+      "eager_gb_s": 1461.76,
+      "graph_median_ms": 0.3659,
+      "graph_gb_s": 1467.21,
+      "graph_min_ms": 0.365,
+      "graph_max_ms": 0.3669
+    },
+    "512MiB": {
+      "size_mib": 512,
+      "bytes_transferred_per_copy": 1073741824,
+      "eager_median_ms": 0.733,
+      "eager_gb_s": 1464.9,
+      "graph_median_ms": 0.7317,
+      "graph_gb_s": 1467.45,
+      "graph_min_ms": 0.7301,
+      "graph_max_ms": 0.733
+    },
+    "primary_gb_s": 1467.45
+  },
+  "config": {
+    "target_ws_mib": 512,
+    "n_warmup_graphs": 5,
+    "n_timed_graphs": 21
+  },
+  "shapes": [
+    {
+      "name": "GDN in_proj_qkvz",
+      "N": 16384,
+      "K": 2560,
+      "mode": "gemv",
+      "w_mib": 40.0,
+      "num_copies": 13,
+      "ws_mib": 520.0,
+      "n_calls_per_graph": 39,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 27.506,
+          "min_us": 27.45,
+          "max_us": 27.653,
+          "bytes_moved": 42046464,
+          "bw_gb_s": 1528.6,
+          "pct_roof": 104.2,
+          "roof_us": 28.653,
+          "headroom_us": 0.0,
+          "cfg": [
+            32,
+            256,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            512,
+            1
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 28.081,
+          "min_us": 28.019,
+          "max_us": 28.231,
+          "bytes_moved": 42160128,
+          "bw_gb_s": 1501.4,
+          "pct_roof": 102.3,
+          "roof_us": 28.73,
+          "headroom_us": 0.0,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            512,
+            1
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 28.377,
+          "min_us": 28.291,
+          "max_us": 28.627,
+          "bytes_moved": 42311680,
+          "bw_gb_s": 1491.1,
+          "pct_roof": 101.6,
+          "roof_us": 28.833,
+          "headroom_us": 0.0,
+          "cfg": [
+            64,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            256,
+            1
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 28.564,
+          "min_us": 28.493,
+          "max_us": 28.732,
+          "bytes_moved": 42614784,
+          "bw_gb_s": 1491.9,
+          "pct_roof": 101.7,
+          "roof_us": 29.04,
+          "headroom_us": 0.0,
+          "cfg": [
+            64,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            256,
+            1
+          ]
+        }
+      },
+      "target_body_count": 36,
+      "notes": "MergedColumnParallelLinear, 36 GDN layers"
+    },
+    {
+      "name": "QSA qkv_proj",
+      "N": 13312,
+      "K": 2560,
+      "mode": "gemv",
+      "w_mib": 32.5,
+      "num_copies": 16,
+      "ws_mib": 520.0,
+      "n_calls_per_graph": 32,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 22.79,
+          "min_us": 22.761,
+          "max_us": 23.087,
+          "bytes_moved": 34163712,
+          "bw_gb_s": 1499.1,
+          "pct_roof": 102.2,
+          "roof_us": 23.281,
+          "headroom_us": 0.0,
+          "cfg": [
+            32,
+            256,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            416,
+            1
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 23.356,
+          "min_us": 23.303,
+          "max_us": 23.496,
+          "bytes_moved": 34258944,
+          "bw_gb_s": 1466.8,
+          "pct_roof": 100.0,
+          "roof_us": 23.346,
+          "headroom_us": 0.01,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            416,
+            1
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 23.484,
+          "min_us": 23.429,
+          "max_us": 23.729,
+          "bytes_moved": 34385920,
+          "bw_gb_s": 1464.2,
+          "pct_roof": 99.8,
+          "roof_us": 23.432,
+          "headroom_us": 0.052,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            416,
+            1
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 23.788,
+          "min_us": 23.723,
+          "max_us": 24.024,
+          "bytes_moved": 34639872,
+          "bw_gb_s": 1456.2,
+          "pct_roof": 99.2,
+          "roof_us": 23.605,
+          "headroom_us": 0.183,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            416,
+            1
+          ]
+        }
+      },
+      "target_body_count": 12,
+      "notes": "QKVParallelLinear, 12 QSA layers (+1 MTP)"
+    },
+    {
+      "name": "GDN out_proj (fused norm)",
+      "N": 2560,
+      "K": 6144,
+      "mode": "norm_gated",
+      "w_mib": 15.0,
+      "num_copies": 35,
+      "ws_mib": 525.0,
+      "n_calls_per_graph": 35,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 13.15,
+          "min_us": 13.093,
+          "max_us": 13.241,
+          "bytes_moved": 15768832,
+          "bw_gb_s": 1199.1,
+          "pct_roof": 81.7,
+          "roof_us": 10.746,
+          "headroom_us": 2.404,
+          "cfg": [
+            16,
+            128,
+            12,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            160,
+            12
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 12.912,
+          "min_us": 12.846,
+          "max_us": 13.074,
+          "bytes_moved": 15857920,
+          "bw_gb_s": 1228.1,
+          "pct_roof": 83.7,
+          "roof_us": 10.806,
+          "headroom_us": 2.106,
+          "cfg": [
+            64,
+            128,
+            4,
+            true,
+            null,
+            8,
+            4
+          ],
+          "in_tuned": true,
+          "grid": [
+            40,
+            4
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 13.296,
+          "min_us": 13.209,
+          "max_us": 13.484,
+          "bytes_moved": 15976704,
+          "bw_gb_s": 1201.6,
+          "pct_roof": 81.9,
+          "roof_us": 10.887,
+          "headroom_us": 2.409,
+          "cfg": [
+            64,
+            128,
+            4,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            40,
+            4
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 13.501,
+          "min_us": 13.427,
+          "max_us": 13.615,
+          "bytes_moved": 16214272,
+          "bw_gb_s": 1200.9,
+          "pct_roof": 81.8,
+          "roof_us": 11.049,
+          "headroom_us": 2.452,
+          "cfg": [
+            64,
+            128,
+            4,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            40,
+            4
+          ]
+        }
+      },
+      "target_body_count": 36,
+      "notes": "RowParallelLinear + RMSNormGated(g=128), 36 GDN layers"
+    },
+    {
+      "name": "QSA o_proj (plain)",
+      "N": 2560,
+      "K": 6144,
+      "mode": "gemv",
+      "w_mib": 15.0,
+      "num_copies": 35,
+      "ws_mib": 525.0,
+      "n_calls_per_graph": 35,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 11.995,
+          "min_us": 11.952,
+          "max_us": 13.103,
+          "bytes_moved": 15756288,
+          "bw_gb_s": 1313.6,
+          "pct_roof": 89.5,
+          "roof_us": 10.737,
+          "headroom_us": 1.257,
+          "cfg": [
+            16,
+            256,
+            6,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            160,
+            6
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 12.408,
+          "min_us": 12.359,
+          "max_us": 12.564,
+          "bytes_moved": 15808512,
+          "bw_gb_s": 1274.1,
+          "pct_roof": 86.8,
+          "roof_us": 10.773,
+          "headroom_us": 1.635,
+          "cfg": [
+            32,
+            128,
+            6,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            80,
+            6
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 12.527,
+          "min_us": 12.459,
+          "max_us": 12.842,
+          "bytes_moved": 15878144,
+          "bw_gb_s": 1267.6,
+          "pct_roof": 86.4,
+          "roof_us": 10.82,
+          "headroom_us": 1.706,
+          "cfg": [
+            32,
+            128,
+            6,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            80,
+            6
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 12.751,
+          "min_us": 12.681,
+          "max_us": 12.944,
+          "bytes_moved": 16017408,
+          "bw_gb_s": 1256.2,
+          "pct_roof": 85.6,
+          "roof_us": 10.915,
+          "headroom_us": 1.835,
+          "cfg": [
+            32,
+            128,
+            6,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            80,
+            6
+          ]
+        }
+      },
+      "target_body_count": 12,
+      "notes": "RowParallelLinear, 12 QSA layers (+1 MTP); also unfused GDN ref"
+    },
+    {
+      "name": "GDN out_proj ref (2560x4096)",
+      "N": 2560,
+      "K": 4096,
+      "mode": "gemv",
+      "w_mib": 10.0,
+      "num_copies": 52,
+      "ws_mib": 520.0,
+      "n_calls_per_graph": 52,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 8.615,
+          "min_us": 8.586,
+          "max_us": 8.746,
+          "bytes_moved": 10509312,
+          "bw_gb_s": 1219.8,
+          "pct_roof": 83.1,
+          "roof_us": 7.162,
+          "headroom_us": 1.454,
+          "cfg": [
+            16,
+            128,
+            4,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            160,
+            4
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 8.792,
+          "min_us": 8.755,
+          "max_us": 8.97,
+          "bytes_moved": 10549248,
+          "bw_gb_s": 1199.9,
+          "pct_roof": 81.8,
+          "roof_us": 7.189,
+          "headroom_us": 1.603,
+          "cfg": [
+            32,
+            128,
+            4,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            80,
+            4
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 8.89,
+          "min_us": 8.842,
+          "max_us": 8.988,
+          "bytes_moved": 10602496,
+          "bw_gb_s": 1192.6,
+          "pct_roof": 81.3,
+          "roof_us": 7.225,
+          "headroom_us": 1.665,
+          "cfg": [
+            32,
+            128,
+            4,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            80,
+            4
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 9.058,
+          "min_us": 9.009,
+          "max_us": 9.215,
+          "bytes_moved": 10708992,
+          "bw_gb_s": 1182.2,
+          "pct_roof": 80.6,
+          "roof_us": 7.298,
+          "headroom_us": 1.761,
+          "cfg": [
+            32,
+            128,
+            4,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            80,
+            4
+          ]
+        }
+      },
+      "target_body_count": 0,
+      "notes": "Reference shape requested; Flash-Next uses 2560x6144"
+    },
+    {
+      "name": "Shared expert gate_up",
+      "N": 1280,
+      "K": 2560,
+      "mode": "gemv",
+      "w_mib": 3.12,
+      "num_copies": 164,
+      "ws_mib": 512.5,
+      "n_calls_per_graph": 164,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 4.089,
+          "min_us": 4.065,
+          "max_us": 4.129,
+          "bytes_moved": 3289600,
+          "bw_gb_s": 804.5,
+          "pct_roof": 54.8,
+          "roof_us": 2.242,
+          "headroom_us": 1.847,
+          "cfg": [
+            16,
+            128,
+            10,
+            false,
+            null,
+            2,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            10
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 4.536,
+          "min_us": 4.514,
+          "max_us": 4.576,
+          "bytes_moved": 3312640,
+          "bw_gb_s": 730.3,
+          "pct_roof": 49.8,
+          "roof_us": 2.257,
+          "headroom_us": 2.279,
+          "cfg": [
+            16,
+            128,
+            10,
+            true,
+            null,
+            2,
+            2
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            10
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 4.749,
+          "min_us": 4.727,
+          "max_us": 4.769,
+          "bytes_moved": 3343360,
+          "bw_gb_s": 704.1,
+          "pct_roof": 48.0,
+          "roof_us": 2.278,
+          "headroom_us": 2.47,
+          "cfg": [
+            16,
+            64,
+            10,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            10
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 4.888,
+          "min_us": 4.861,
+          "max_us": 4.921,
+          "bytes_moved": 3404800,
+          "bw_gb_s": 696.6,
+          "pct_roof": 47.5,
+          "roof_us": 2.32,
+          "headroom_us": 2.568,
+          "cfg": [
+            16,
+            64,
+            10,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            10
+          ]
+        }
+      },
+      "target_body_count": 48,
+      "notes": "MergedColumnParallelLinear, 48 layers"
+    },
+    {
+      "name": "Shared expert down",
+      "N": 2560,
+      "K": 640,
+      "mode": "gemv",
+      "w_mib": 1.56,
+      "num_copies": 328,
+      "ws_mib": 512.5,
+      "n_calls_per_graph": 328,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 3.088,
+          "min_us": 3.076,
+          "max_us": 3.108,
+          "bytes_moved": 1655040,
+          "bw_gb_s": 535.9,
+          "pct_roof": 36.5,
+          "roof_us": 1.128,
+          "headroom_us": 1.96,
+          "cfg": [
+            16,
+            256,
+            3,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            160,
+            3
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 3.424,
+          "min_us": 3.415,
+          "max_us": 3.445,
+          "bytes_moved": 1674240,
+          "bw_gb_s": 488.9,
+          "pct_roof": 33.3,
+          "roof_us": 1.141,
+          "headroom_us": 2.283,
+          "cfg": [
+            32,
+            128,
+            5,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            5
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 3.108,
+          "min_us": 3.09,
+          "max_us": 3.132,
+          "bytes_moved": 1699840,
+          "bw_gb_s": 547.0,
+          "pct_roof": 37.3,
+          "roof_us": 1.158,
+          "headroom_us": 1.949,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            4
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            1
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 3.158,
+          "min_us": 3.152,
+          "max_us": 3.182,
+          "bytes_moved": 1751040,
+          "bw_gb_s": 554.4,
+          "pct_roof": 37.8,
+          "roof_us": 1.193,
+          "headroom_us": 1.965,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            4
+          ],
+          "in_tuned": true,
+          "grid": [
+            80,
+            1
+          ]
+        }
+      },
+      "target_body_count": 48,
+      "notes": "RowParallelLinear, 48 layers"
+    },
+    {
+      "name": "QSA indexer qk_proj",
+      "N": 640,
+      "K": 2560,
+      "mode": "gemv",
+      "w_mib": 1.56,
+      "num_copies": 328,
+      "ws_mib": 512.5,
+      "n_calls_per_graph": 328,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 3.157,
+          "min_us": 3.151,
+          "max_us": 3.177,
+          "bytes_moved": 1647360,
+          "bw_gb_s": 521.8,
+          "pct_roof": 35.6,
+          "roof_us": 1.123,
+          "headroom_us": 2.034,
+          "cfg": [
+            16,
+            64,
+            23,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            40,
+            23
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 4.08,
+          "min_us": 4.069,
+          "max_us": 4.107,
+          "bytes_moved": 1666560,
+          "bw_gb_s": 408.5,
+          "pct_roof": 27.8,
+          "roof_us": 1.136,
+          "headroom_us": 2.944,
+          "cfg": [
+            32,
+            128,
+            20,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            20,
+            20
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 4.122,
+          "min_us": 4.107,
+          "max_us": 4.146,
+          "bytes_moved": 1692160,
+          "bw_gb_s": 410.6,
+          "pct_roof": 28.0,
+          "roof_us": 1.153,
+          "headroom_us": 2.968,
+          "cfg": [
+            32,
+            128,
+            20,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            20,
+            20
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 4.183,
+          "min_us": 4.166,
+          "max_us": 4.197,
+          "bytes_moved": 1743360,
+          "bw_gb_s": 416.8,
+          "pct_roof": 28.4,
+          "roof_us": 1.188,
+          "headroom_us": 2.995,
+          "cfg": [
+            32,
+            128,
+            20,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            20,
+            20
+          ]
+        }
+      },
+      "target_body_count": 12,
+      "notes": "ReplicatedLinear, 12 QSA layers"
+    },
+    {
+      "name": "HC mix_down",
+      "N": 320,
+      "K": 10240,
+      "mode": "gemv",
+      "w_mib": 3.12,
+      "num_copies": 164,
+      "ws_mib": 512.5,
+      "n_calls_per_graph": 164,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 4.521,
+          "min_us": 4.495,
+          "max_us": 4.553,
+          "bytes_moved": 3299200,
+          "bw_gb_s": 729.7,
+          "pct_roof": 49.7,
+          "roof_us": 2.248,
+          "headroom_us": 2.273,
+          "cfg": [
+            16,
+            128,
+            32,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            20,
+            32
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 5.092,
+          "min_us": 5.056,
+          "max_us": 5.129,
+          "bytes_moved": 3362560,
+          "bw_gb_s": 660.4,
+          "pct_roof": 45.0,
+          "roof_us": 2.291,
+          "headroom_us": 2.8,
+          "cfg": [
+            32,
+            128,
+            32,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            10,
+            32
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 5.138,
+          "min_us": 5.104,
+          "max_us": 5.165,
+          "bytes_moved": 3447040,
+          "bw_gb_s": 670.9,
+          "pct_roof": 45.7,
+          "roof_us": 2.349,
+          "headroom_us": 2.789,
+          "cfg": [
+            32,
+            128,
+            32,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            10,
+            32
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 5.296,
+          "min_us": 5.27,
+          "max_us": 5.456,
+          "bytes_moved": 3616000,
+          "bw_gb_s": 682.8,
+          "pct_roof": 46.5,
+          "roof_us": 2.464,
+          "headroom_us": 2.832,
+          "cfg": [
+            32,
+            128,
+            32,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            10,
+            32
+          ]
+        }
+      },
+      "target_body_count": 97,
+      "notes": "GatedResidual input_mix_weight_down (48*2+1=97)"
+    },
+    {
+      "name": "HC mix_up",
+      "N": 10240,
+      "K": 320,
+      "mode": "gemv",
+      "w_mib": 3.12,
+      "num_copies": 164,
+      "ws_mib": 512.5,
+      "n_calls_per_graph": 164,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 3.86,
+          "min_us": 3.841,
+          "max_us": 3.883,
+          "bytes_moved": 3338880,
+          "bw_gb_s": 865.0,
+          "pct_roof": 58.9,
+          "roof_us": 2.275,
+          "headroom_us": 1.585,
+          "cfg": [
+            16,
+            128,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            640,
+            1
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 3.843,
+          "min_us": 3.828,
+          "max_us": 3.877,
+          "bytes_moved": 3402240,
+          "bw_gb_s": 885.3,
+          "pct_roof": 60.3,
+          "roof_us": 2.318,
+          "headroom_us": 1.525,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            320,
+            1
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 3.956,
+          "min_us": 3.941,
+          "max_us": 3.988,
+          "bytes_moved": 3486720,
+          "bw_gb_s": 881.4,
+          "pct_roof": 60.1,
+          "roof_us": 2.376,
+          "headroom_us": 1.58,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            320,
+            1
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 4.255,
+          "min_us": 4.23,
+          "max_us": 4.304,
+          "bytes_moved": 3655680,
+          "bw_gb_s": 859.1,
+          "pct_roof": 58.5,
+          "roof_us": 2.491,
+          "headroom_us": 1.764,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            320,
+            1
+          ]
+        }
+      },
+      "target_body_count": 97,
+      "notes": "GatedResidual input_mix_weight_up (48*2+1=97)"
+    },
+    {
+      "name": "Draft lm_head (FR-Spec 65536)",
+      "N": 65536,
+      "K": 2560,
+      "mode": "gemv",
+      "w_mib": 160.0,
+      "num_copies": 4,
+      "ws_mib": 640.0,
+      "n_calls_per_graph": 16,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 107.022,
+          "min_us": 106.868,
+          "max_us": 107.52,
+          "bytes_moved": 168170496,
+          "bw_gb_s": 1571.4,
+          "pct_roof": 107.1,
+          "roof_us": 114.6,
+          "headroom_us": 0.0,
+          "cfg": [
+            32,
+            256,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            2048,
+            1
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 108.814,
+          "min_us": 108.32,
+          "max_us": 109.594,
+          "bytes_moved": 168579072,
+          "bw_gb_s": 1549.2,
+          "pct_roof": 105.6,
+          "roof_us": 114.879,
+          "headroom_us": 0.0,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            2048,
+            1
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 106.488,
+          "min_us": 106.376,
+          "max_us": 106.76,
+          "bytes_moved": 169123840,
+          "bw_gb_s": 1588.2,
+          "pct_roof": 108.2,
+          "roof_us": 115.25,
+          "headroom_us": 0.0,
+          "cfg": [
+            128,
+            256,
+            1,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            512,
+            1
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 107.224,
+          "min_us": 107.148,
+          "max_us": 107.698,
+          "bytes_moved": 170213376,
+          "bw_gb_s": 1587.5,
+          "pct_roof": 108.2,
+          "roof_us": 115.993,
+          "headroom_us": 0.0,
+          "cfg": [
+            128,
+            256,
+            1,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": false,
+          "grid": [
+            512,
+            1
+          ]
+        }
+      },
+      "target_body_count": 0,
+      "notes": "FR-Spec flash-next-64k.pt (65536 rows), 3x M=1 per round"
+    },
+    {
+      "name": "Target lm_head (full 248320)",
+      "N": 248320,
+      "K": 2560,
+      "mode": "gemv",
+      "w_mib": 606.25,
+      "num_copies": 2,
+      "ws_mib": 1212.5,
+      "n_calls_per_graph": 8,
+      "by_m": {
+        "1": {
+          "M": 1,
+          "median_us": 391.192,
+          "min_us": 390.804,
+          "max_us": 391.804,
+          "bytes_moved": 637194240,
+          "bw_gb_s": 1628.9,
+          "pct_roof": 111.0,
+          "roof_us": 434.219,
+          "headroom_us": 0.0,
+          "cfg": [
+            128,
+            256,
+            1,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            1940,
+            1
+          ]
+        },
+        "4": {
+          "M": 4,
+          "median_us": 392.572,
+          "min_us": 392.296,
+          "max_us": 393.064,
+          "bytes_moved": 638699520,
+          "bw_gb_s": 1627.0,
+          "pct_roof": 110.9,
+          "roof_us": 435.244,
+          "headroom_us": 0.0,
+          "cfg": [
+            128,
+            256,
+            1,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            1940,
+            1
+          ]
+        },
+        "8": {
+          "M": 8,
+          "median_us": 393.92,
+          "min_us": 393.696,
+          "max_us": 394.632,
+          "bytes_moved": 640706560,
+          "bw_gb_s": 1626.5,
+          "pct_roof": 110.8,
+          "roof_us": 436.612,
+          "headroom_us": 0.0,
+          "cfg": [
+            128,
+            256,
+            1,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            1940,
+            1
+          ]
+        },
+        "16": {
+          "M": 16,
+          "median_us": 396.652,
+          "min_us": 396.392,
+          "max_us": 398.104,
+          "bytes_moved": 644720640,
+          "bw_gb_s": 1625.4,
+          "pct_roof": 110.8,
+          "roof_us": 439.348,
+          "headroom_us": 0.0,
+          "cfg": [
+            128,
+            256,
+            1,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true,
+          "grid": [
+            1940,
+            1
+          ]
+        }
+      },
+      "target_body_count": 0,
+      "notes": "Full vocab lm_head, 1x per verify round"
+    }
+  ],
+  "weighted_decode_step": {
+    "1": {
+      "target_body_us": 3076.4,
+      "target_body_roof_us": 2440.5,
+      "target_body_headroom_us": 635.8,
+      "target_body_eff_gb_s": 1164.2,
+      "target_body_pct_roof": 79.3,
+      "target_lm_head_us": 391.192,
+      "target_lm_head_roof_us": 434.219,
+      "target_total_with_lm_head_us": 3467.6,
+      "target_total_roof_us": 2874.8,
+      "target_total_headroom_us": 592.8,
+      "draft_3x_frspec_lm_head_m1_us": 321.1,
+      "draft_3x_frspec_lm_head_m1_roof_us": 343.8,
+      "breakdown": [
+        {
+          "name": "GDN in_proj_qkvz",
+          "shape": "16384x2560",
+          "count": 36,
+          "per_call_us": 27.506,
+          "total_us": 990.2,
+          "roof_total_us": 1031.5,
+          "headroom_us": -41.3,
+          "pct_roof": 104.2,
+          "cfg": [
+            32,
+            256,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "GDN out_proj (fused norm)",
+          "shape": "2560x6144",
+          "count": 36,
+          "per_call_us": 13.15,
+          "total_us": 473.4,
+          "roof_total_us": 386.9,
+          "headroom_us": 86.5,
+          "pct_roof": 81.7,
+          "cfg": [
+            16,
+            128,
+            12,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "HC mix_down",
+          "shape": "320x10240",
+          "count": 97,
+          "per_call_us": 4.521,
+          "total_us": 438.5,
+          "roof_total_us": 218.1,
+          "headroom_us": 220.5,
+          "pct_roof": 49.7,
+          "cfg": [
+            16,
+            128,
+            32,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "HC mix_up",
+          "shape": "10240x320",
+          "count": 97,
+          "per_call_us": 3.86,
+          "total_us": 374.4,
+          "roof_total_us": 220.7,
+          "headroom_us": 153.7,
+          "pct_roof": 58.9,
+          "cfg": [
+            16,
+            128,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "QSA qkv_proj",
+          "shape": "13312x2560",
+          "count": 12,
+          "per_call_us": 22.79,
+          "total_us": 273.5,
+          "roof_total_us": 279.4,
+          "headroom_us": -5.9,
+          "pct_roof": 102.2,
+          "cfg": [
+            32,
+            256,
+            1,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "Shared expert gate_up",
+          "shape": "1280x2560",
+          "count": 48,
+          "per_call_us": 4.089,
+          "total_us": 196.3,
+          "roof_total_us": 107.6,
+          "headroom_us": 88.7,
+          "pct_roof": 54.8,
+          "cfg": [
+            16,
+            128,
+            10,
+            false,
+            null,
+            2,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "Shared expert down",
+          "shape": "2560x640",
+          "count": 48,
+          "per_call_us": 3.088,
+          "total_us": 148.2,
+          "roof_total_us": 54.1,
+          "headroom_us": 94.1,
+          "pct_roof": 36.5,
+          "cfg": [
+            16,
+            256,
+            3,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA o_proj (plain)",
+          "shape": "2560x6144",
+          "count": 12,
+          "per_call_us": 11.995,
+          "total_us": 143.9,
+          "roof_total_us": 128.8,
+          "headroom_us": 15.1,
+          "pct_roof": 89.5,
+          "cfg": [
+            16,
+            256,
+            6,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA indexer qk_proj",
+          "shape": "640x2560",
+          "count": 12,
+          "per_call_us": 3.157,
+          "total_us": 37.9,
+          "roof_total_us": 13.5,
+          "headroom_us": 24.4,
+          "pct_roof": 35.6,
+          "cfg": [
+            16,
+            64,
+            23,
+            false,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        }
+      ]
+    },
+    "4": {
+      "target_body_us": 3202.7,
+      "target_body_roof_us": 2456.5,
+      "target_body_headroom_us": 746.1,
+      "target_body_eff_gb_s": 1125.6,
+      "target_body_pct_roof": 76.7,
+      "target_lm_head_us": 392.572,
+      "target_lm_head_roof_us": 435.244,
+      "target_total_with_lm_head_us": 3595.2,
+      "target_total_roof_us": 2891.8,
+      "target_total_headroom_us": 703.4,
+      "draft_3x_frspec_lm_head_m1_us": 321.1,
+      "draft_3x_frspec_lm_head_m1_roof_us": 343.8,
+      "breakdown": [
+        {
+          "name": "GDN in_proj_qkvz",
+          "shape": "16384x2560",
+          "count": 36,
+          "per_call_us": 28.081,
+          "total_us": 1010.9,
+          "roof_total_us": 1034.3,
+          "headroom_us": -23.4,
+          "pct_roof": 102.3,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "HC mix_down",
+          "shape": "320x10240",
+          "count": 97,
+          "per_call_us": 5.092,
+          "total_us": 493.9,
+          "roof_total_us": 222.2,
+          "headroom_us": 271.7,
+          "pct_roof": 45.0,
+          "cfg": [
+            32,
+            128,
+            32,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "GDN out_proj (fused norm)",
+          "shape": "2560x6144",
+          "count": 36,
+          "per_call_us": 12.912,
+          "total_us": 464.8,
+          "roof_total_us": 389.0,
+          "headroom_us": 75.8,
+          "pct_roof": 83.7,
+          "cfg": [
+            64,
+            128,
+            4,
+            true,
+            null,
+            8,
+            4
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "HC mix_up",
+          "shape": "10240x320",
+          "count": 97,
+          "per_call_us": 3.843,
+          "total_us": 372.8,
+          "roof_total_us": 224.8,
+          "headroom_us": 147.9,
+          "pct_roof": 60.3,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "QSA qkv_proj",
+          "shape": "13312x2560",
+          "count": 12,
+          "per_call_us": 23.356,
+          "total_us": 280.3,
+          "roof_total_us": 280.2,
+          "headroom_us": 0.1,
+          "pct_roof": 100.0,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "Shared expert gate_up",
+          "shape": "1280x2560",
+          "count": 48,
+          "per_call_us": 4.536,
+          "total_us": 217.7,
+          "roof_total_us": 108.3,
+          "headroom_us": 109.4,
+          "pct_roof": 49.8,
+          "cfg": [
+            16,
+            128,
+            10,
+            true,
+            null,
+            2,
+            2
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "Shared expert down",
+          "shape": "2560x640",
+          "count": 48,
+          "per_call_us": 3.424,
+          "total_us": 164.4,
+          "roof_total_us": 54.8,
+          "headroom_us": 109.6,
+          "pct_roof": 33.3,
+          "cfg": [
+            32,
+            128,
+            5,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA o_proj (plain)",
+          "shape": "2560x6144",
+          "count": 12,
+          "per_call_us": 12.408,
+          "total_us": 148.9,
+          "roof_total_us": 129.3,
+          "headroom_us": 19.6,
+          "pct_roof": 86.8,
+          "cfg": [
+            32,
+            128,
+            6,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "QSA indexer qk_proj",
+          "shape": "640x2560",
+          "count": 12,
+          "per_call_us": 4.08,
+          "total_us": 49.0,
+          "roof_total_us": 13.6,
+          "headroom_us": 35.3,
+          "pct_roof": 27.8,
+          "cfg": [
+            32,
+            128,
+            20,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        }
+      ]
+    },
+    "8": {
+      "target_body_us": 3241.1,
+      "target_body_roof_us": 2478.0,
+      "target_body_headroom_us": 763.0,
+      "target_body_eff_gb_s": 1122.0,
+      "target_body_pct_roof": 76.5,
+      "target_lm_head_us": 393.92,
+      "target_lm_head_roof_us": 436.612,
+      "target_total_with_lm_head_us": 3635.0,
+      "target_total_roof_us": 2914.6,
+      "target_total_headroom_us": 720.4,
+      "draft_3x_frspec_lm_head_m1_us": 321.1,
+      "draft_3x_frspec_lm_head_m1_roof_us": 343.8,
+      "breakdown": [
+        {
+          "name": "GDN in_proj_qkvz",
+          "shape": "16384x2560",
+          "count": 36,
+          "per_call_us": 28.377,
+          "total_us": 1021.6,
+          "roof_total_us": 1038.0,
+          "headroom_us": -16.4,
+          "pct_roof": 101.6,
+          "cfg": [
+            64,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "HC mix_down",
+          "shape": "320x10240",
+          "count": 97,
+          "per_call_us": 5.138,
+          "total_us": 498.4,
+          "roof_total_us": 227.9,
+          "headroom_us": 270.5,
+          "pct_roof": 45.7,
+          "cfg": [
+            32,
+            128,
+            32,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "GDN out_proj (fused norm)",
+          "shape": "2560x6144",
+          "count": 36,
+          "per_call_us": 13.296,
+          "total_us": 478.7,
+          "roof_total_us": 391.9,
+          "headroom_us": 86.7,
+          "pct_roof": 81.9,
+          "cfg": [
+            64,
+            128,
+            4,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "HC mix_up",
+          "shape": "10240x320",
+          "count": 97,
+          "per_call_us": 3.956,
+          "total_us": 383.7,
+          "roof_total_us": 230.5,
+          "headroom_us": 153.3,
+          "pct_roof": 60.1,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "QSA qkv_proj",
+          "shape": "13312x2560",
+          "count": 12,
+          "per_call_us": 23.484,
+          "total_us": 281.8,
+          "roof_total_us": 281.2,
+          "headroom_us": 0.6,
+          "pct_roof": 99.8,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "Shared expert gate_up",
+          "shape": "1280x2560",
+          "count": 48,
+          "per_call_us": 4.749,
+          "total_us": 228.0,
+          "roof_total_us": 109.3,
+          "headroom_us": 118.6,
+          "pct_roof": 48.0,
+          "cfg": [
+            16,
+            64,
+            10,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA o_proj (plain)",
+          "shape": "2560x6144",
+          "count": 12,
+          "per_call_us": 12.527,
+          "total_us": 150.3,
+          "roof_total_us": 129.8,
+          "headroom_us": 20.5,
+          "pct_roof": 86.4,
+          "cfg": [
+            32,
+            128,
+            6,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "Shared expert down",
+          "shape": "2560x640",
+          "count": 48,
+          "per_call_us": 3.108,
+          "total_us": 149.2,
+          "roof_total_us": 55.6,
+          "headroom_us": 93.6,
+          "pct_roof": 37.3,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            4
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA indexer qk_proj",
+          "shape": "640x2560",
+          "count": 12,
+          "per_call_us": 4.122,
+          "total_us": 49.5,
+          "roof_total_us": 13.8,
+          "headroom_us": 35.6,
+          "pct_roof": 28.0,
+          "cfg": [
+            32,
+            128,
+            20,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        }
+      ]
+    },
+    "16": {
+      "target_body_us": 3315.7,
+      "target_body_roof_us": 2521.0,
+      "target_body_headroom_us": 794.7,
+      "target_body_eff_gb_s": 1115.8,
+      "target_body_pct_roof": 76.0,
+      "target_lm_head_us": 396.652,
+      "target_lm_head_roof_us": 439.348,
+      "target_total_with_lm_head_us": 3712.3,
+      "target_total_roof_us": 2960.3,
+      "target_total_headroom_us": 752.0,
+      "draft_3x_frspec_lm_head_m1_us": 321.1,
+      "draft_3x_frspec_lm_head_m1_roof_us": 343.8,
+      "breakdown": [
+        {
+          "name": "GDN in_proj_qkvz",
+          "shape": "16384x2560",
+          "count": 36,
+          "per_call_us": 28.564,
+          "total_us": 1028.3,
+          "roof_total_us": 1045.4,
+          "headroom_us": -17.1,
+          "pct_roof": 101.7,
+          "cfg": [
+            64,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "HC mix_down",
+          "shape": "320x10240",
+          "count": 97,
+          "per_call_us": 5.296,
+          "total_us": 513.7,
+          "roof_total_us": 239.0,
+          "headroom_us": 274.7,
+          "pct_roof": 46.5,
+          "cfg": [
+            32,
+            128,
+            32,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "GDN out_proj (fused norm)",
+          "shape": "2560x6144",
+          "count": 36,
+          "per_call_us": 13.501,
+          "total_us": 486.0,
+          "roof_total_us": 397.8,
+          "headroom_us": 88.3,
+          "pct_roof": 81.8,
+          "cfg": [
+            64,
+            128,
+            4,
+            true,
+            null,
+            8,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "HC mix_up",
+          "shape": "10240x320",
+          "count": 97,
+          "per_call_us": 4.255,
+          "total_us": 412.7,
+          "roof_total_us": 241.6,
+          "headroom_us": 171.1,
+          "pct_roof": 58.5,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "QSA qkv_proj",
+          "shape": "13312x2560",
+          "count": 12,
+          "per_call_us": 23.788,
+          "total_us": 285.5,
+          "roof_total_us": 283.3,
+          "headroom_us": 2.2,
+          "pct_roof": 99.2,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "Shared expert gate_up",
+          "shape": "1280x2560",
+          "count": 48,
+          "per_call_us": 4.888,
+          "total_us": 234.6,
+          "roof_total_us": 111.4,
+          "headroom_us": 123.3,
+          "pct_roof": 47.5,
+          "cfg": [
+            16,
+            64,
+            10,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA o_proj (plain)",
+          "shape": "2560x6144",
+          "count": 12,
+          "per_call_us": 12.751,
+          "total_us": 153.0,
+          "roof_total_us": 131.0,
+          "headroom_us": 22.0,
+          "pct_roof": 85.6,
+          "cfg": [
+            32,
+            128,
+            6,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        },
+        {
+          "name": "Shared expert down",
+          "shape": "2560x640",
+          "count": 48,
+          "per_call_us": 3.158,
+          "total_us": 151.6,
+          "roof_total_us": 57.3,
+          "headroom_us": 94.3,
+          "pct_roof": 37.8,
+          "cfg": [
+            32,
+            128,
+            1,
+            true,
+            null,
+            4,
+            4
+          ],
+          "in_tuned": true
+        },
+        {
+          "name": "QSA indexer qk_proj",
+          "shape": "640x2560",
+          "count": 12,
+          "per_call_us": 4.183,
+          "total_us": 50.2,
+          "roof_total_us": 14.3,
+          "headroom_us": 35.9,
+          "pct_roof": 28.4,
+          "cfg": [
+            32,
+            128,
+            20,
+            true,
+            null,
+            4,
+            3
+          ],
+          "in_tuned": false
+        }
+      ]
+    }
+  }
+}

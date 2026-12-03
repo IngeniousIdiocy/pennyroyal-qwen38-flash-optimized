@@ -1,0 +1,63 @@
+Trace files: ['prefill32k_base-1796251334.1979575-TP-0.trace.json.gz']
+Total GPU ops (kernels+memcpy+memset): 36553
+GPU wall span:      2513.93 ms
+GPU busy (union):   2258.76 ms (89.8% of span)
+GPU sum(dur):       2264.57 ms (overlap factor: 1.00x)
+GPU idle gaps:      255.17 ms (10.2% of span)
+  Gaps >= 0.5 ms:   count=10, sum=19.39 ms
+    big_gap[0]: 6.54 ms at t+17.1 ms
+    big_gap[1]: 4.12 ms at t+428.0 ms
+    big_gap[2]: 2.39 ms at t+12.6 ms
+    big_gap[3]: 1.54 ms at t+44.7 ms
+    big_gap[4]: 0.93 ms at t+2395.9 ms
+    big_gap[5]: 0.85 ms at t+78.6 ms
+    big_gap[6]: 0.77 ms at t+2.1 ms
+    big_gap[7]: 0.77 ms at t+4.3 ms
+    big_gap[8]: 0.75 ms at t+0.0 ms
+    big_gap[9]: 0.73 ms at t+72.2 ms
+  Gaps 50-500 us:   count=1707, sum=123.03 ms
+  Gaps < 50 us:     count=33795, sum=112.75 ms
+
+=== CATEGORY BREAKDOWN (by sum of GPU kernel+memcpy durations) ===
+Category                            Calls         ms    %GPU   %Span
+MoE (Marlin/Router/Reduce)           1805     837.67  36.99%  33.32%
+Dense FP8 GEMM + Quant               3587     300.89  13.29%  11.97%
+HC (non-GEMM)                        2630     240.67  10.63%   9.57%
+QSA / Sparse Attn / Indexer           655     238.48  10.53%   9.49%
+GDN                                  3024     213.71   9.44%   8.50%
+BF16 Dense GEMM (incl. HC mix)       2632     188.38   8.32%   7.49%
+Elementwise / Dequant / Copy        15598     169.22   7.47%   6.73%
+Norms & Activations                  1859      35.47   1.57%   1.41%
+Other                                2749      26.04   1.15%   1.04%
+PLE                                    10      10.88   0.48%   0.43%
+Memcpy/Memset (D2D)                  1291       2.15   0.09%   0.09%
+Memcpy (DtoH)                         409       0.74   0.03%   0.03%
+Memcpy (HtoD)                         304       0.28   0.01%   0.01%
+
+=== TOP 25 KERNELS / MEMCPYS ===
+  Calls   ms_total    us_avg   %GPU  Category                     Name
+    768     743.92     968.7 32.85%  MoE (Marlin/Router/Reduce)   void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 562949953487106l, 2814749767172868l, 256, 4, 16, 4, false, 4, 1, false, fal
+   1672     276.14     165.2 12.19%  Dense FP8 GEMM + Quant       _ZN7cutlass13device_kernelINS_4gemm6kernel13GemmUniversalIN4cute5tupleIJiiiiEEENS1_10collective13CollectiveMmaINS1_31MainloopSm120
+     91     188.11    2067.1  8.31%  QSA / Sparse Attn / Indexer  _sparse_gqa_chunk_prefill
+   1632     165.96     101.7  7.33%  BF16 Dense GEMM (incl. HC mix) void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_re
+    784     117.45     149.8  5.19%  HC (non-GEMM)                void sglang::hc_combine_kernel<4l, 2560l, true, __nv_bfloat16>(sglang::HcCombineParams)
+    800      65.93      82.4  2.91%  HC (non-GEMM)                triton_poi_fused_mean_mul_sigmoid_view_1
+    832      56.05      67.4  2.48%  HC (non-GEMM)                void sglang::grouped_gemma_rmsnorm_kernel<2560l, true, __nv_bfloat16>(sglang::GroupedGemmaRMSNormParams)
+    288      55.82     193.8  2.46%  GDN                          fused_qkvzba_split_reshape_cat_contiguous_kernel
+    384      46.82     121.9  2.07%  MoE (Marlin/Router/Reduce)   void moe_sum_reduce_warp_per_token_vec_kernel<8>(c10::BFloat16 const*, c10::BFloat16*, long, long, long, long, long, long, float)
+    403      46.33     115.0  2.05%  Elementwise / Dequant / Copy void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul> >(int, at::native
+    288      46.32     160.8  2.05%  GDN                          kernel_cutlass_kernel_flashinfergdn_kernelsdelta_rule_dsldelta_rule_cp_sm120CPDeltaRulePrefillSm120_object_at__tensorptrf32gmemali
+   1054      39.12      37.1  1.73%  Elementwise / Dequant / Copy void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorItera
+    288      34.99     121.5  1.55%  GDN                          _causal_conv1d_fwd_kernel
+    288      31.81     110.4  1.40%  GDN                          kernel_cutlass_kernel_flashinfergdn_kernelsdelta_rule_dsldelta_rule_cp_sm120CPDeltaRuleMNPrecomputeSm120_object_at__tensorptrf32gm
+    827      25.22      30.5  1.11%  Norms & Activations          void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, true, false, false, false>(sglang::ActivationParams)
+     13      24.00    1846.4  1.06%  QSA / Sparse Attn / Indexer  _sparse_gqa_prefill
+   1908      23.50      12.3  1.04%  Elementwise / Dequant / Copy void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator(
+    288      20.59      71.5  0.91%  GDN                          _layer_norm_fwd_1pass_kernel
+      8      17.99    2249.1  0.79%  MoE (Marlin/Router/Reduce)   void fused_moe::run_global<fused_moe::Fused_Moe_Kernel_sm80<cutlass::bfloat16_t, cutlass::bfloat16_t, cutlass::bfloat16_t, 32, 128
+   1600      16.96      10.6  0.75%  Elementwise / Dequant / Copy void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, float, at::
+   1672      16.57       9.9  0.73%  Dense FP8 GEMM + Quant       void sglang::per_token_quant_fp8_warp_kernel<__nv_bfloat16, 8>(__nv_bfloat16 const*, __nv_fp8_e4m3*, float*, unsigned int, unsigne
+    392      14.10      36.0  0.62%  BF16 Dense GEMM (incl. HC mix) void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x5_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_re
+    119      13.65     114.7  0.60%  QSA / Sparse Attn / Indexer  _fused_qk_rmsnorm_rope_gate_kernel
+    104      12.44     119.6  0.55%  MoE (Marlin/Router/Reduce)   void sglang::fast_topk_detail::fast_topk_kernel<512, true>(sglang::fast_topk_detail::FastTopKParams)
+    395      11.60      29.4  0.51%  QSA / Sparse Attn / Indexer  _fused_gate_sigmoid_mul_add_kernel
