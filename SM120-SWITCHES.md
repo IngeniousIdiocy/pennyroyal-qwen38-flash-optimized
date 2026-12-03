@@ -44,25 +44,60 @@ to leave them on and now turns them off.
 
 ## Off by default (opt-in)
 
-The following switches are off unless set:
+The following switches are off in `environ.py` unless set:
 
 - Decode/staging opt-ins carried from `0ae003570`:
   `SGLANG_SM120_MOE_SINGLE_PDL_STREAM`, `SGLANG_SM120_GDN_FUSED_GATED_NORM` and
-  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`. The measured launch
-  (`scripts/pennyroyal/launch_sm120.sh`) sets
-  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`.
-- Row-wise FP8 decode GEMV & fusion opt-ins (pending GPU A/B):
+  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP`.
+- Row-wise FP8 decode GEMV & fusion opt-ins:
   `SGLANG_SM120_ROWWISE_FP8_GEMV`, `SGLANG_SM120_ROWWISE_FP8_FUSIONS`,
   `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU`, `SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC`,
   and `SGLANG_SM120_TRITON_W8A16_TUNED_M16`.
-- Sparse sampled verify opt-ins (pending GPU A/B):
+- Sparse sampled verify opt-ins:
   `SGLANG_SM120_SPEC_SPARSE_VERIFY` and `SGLANG_SM120_SPEC_SPARSE_TOPK`.
-- Prefill opt-ins (pending SM120 GPU A/B and parity validation):
+- Prefill opt-ins:
   `SGLANG_SM120_ROWWISE_FP8_PREFILL_MM`, `SGLANG_SM120_QSA_MQA_KSPLIT`,
   `SGLANG_SM120_QSA_PAGED_PREFILL`, `SGLANG_SM120_QSA_PREFILL_SM120_TILES`,
   `SGLANG_SM120_HC_COMBINE_NORM_PREFILL`, and `SGLANG_SM120_MARLIN_EMPTY_CACHE`.
-- Persistent Tensor-Core HyperConnection opt-in (pending SM120 GPU A/B):
+- Persistent Tensor-Core HyperConnection opt-in:
   `SGLANG_SM120_HC_CN_DOWN_UP_TC`.
+
+**Validated `launch_sm120.sh` defaults (`opt-2026-12-02`).** Code defaults in
+`environ.py` stay conservative (all 89 fork switches match the tables below),
+while `scripts/pennyroyal/launch_sm120.sh` enables the GPU-validated,
+parity-passing optimization stack from
+[evidence/opt-2026-12-02/](evidence/opt-2026-12-02/README.md) (every setting is
+overridable via the caller's environment):
+
+- Fast startup (Group A): `SGLANG_MTP_INDEX_PLAN=1`,
+  `SGLANG_SSD_STREAM_RAM_DIRECT_READ=1`, `SGLANG_WEIGHT_DIRECT_READ=1`,
+  `SGLANG_MOE_BULK_LOAD=1`, `SGLANG_EXPERT_MAP_INDEX=1`,
+  `SGLANG_BULK_HEADER_SCRATCH=1`, `SGLANG_LOAD_GC_FREEZE=1`,
+  `SGLANG_GRAPH_GC_COLLECT=once`.
+- Decode kernels & draft quant (Group B + Second-Crack #1 + B4):
+  `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`, `SGLANG_SM120_HC_CN_DOWN_UP_TC=1`,
+  `SGLANG_SM120_GDN_PDL_NORM=0`, `SGLANG_SM120_ROWWISE_FP8_GEMV=1`,
+  `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU=1`, `SGLANG_SM120_ROWWISE_FP8_FUSIONS=1`,
+  `SGLANG_SM120_MOE_COLAUNCH_MAX_M=1`, and
+  `--speculative-draft-model-quantization modelopt_fp4`.
+- Sparse sampled verify (Group D1): `SGLANG_SM120_SPEC_SPARSE_VERIFY=1`,
+  `SGLANG_SM120_SPEC_SPARSE_TOPK=1`.
+- Cold prefill (Group E): `SGLANG_SM120_ROWWISE_FP8_PREFILL_MM=1`,
+  `SGLANG_SM120_QSA_MQA_KSPLIT=1`, `SGLANG_SM120_QSA_PAGED_PREFILL=1`,
+  `SGLANG_SM120_QSA_PREFILL_SM120_TILES=1`,
+  `SGLANG_SM120_HC_COMBINE_NORM_PREFILL=1`, `SGLANG_SM120_MARLIN_EMPTY_CACHE=1`.
+- Speculative mode (`SPEC_MODE`, default `adaptive`): selects Confidence
+  adaptive widths `[3, 7, 15]` (`SGLANG_ADAPTIVE_POLICY=confidence`,
+  `SGLANG_ADAPTIVE_STEP_A=6.404`, `SGLANG_ADAPTIVE_STEP_B=0.706`,
+  `configs/pennyroyal/adaptive/w16_c1.json`); `SPEC_MODE=adaptive_dl` adds
+  `SGLANG_RND_DL_TAU_BY_S=3:0,7:0.15,15:0.35` and `SGLANG_RND_DL_STEPUP=0`;
+  `w4` and `w8` select fixed verify widths 4 and 8.
+- **Measured-off / kept disabled:** `SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC` and
+  `SGLANG_SM120_TRITON_W8A16_TUNED_M16` stay off (measured slower than
+  `SGLANG_SM120_GDN_PDL_NORM=0` / stock Triton across M = 4..16),
+  `SGLANG_SM120_MOE_COLAUNCH_MAX_M` stays `1` (measured slower at `4` due to
+  lost dual-stream overlap with Marlin MoE), and `SGLANG_RND_DL_STEPUP` /
+  `SGLANG_RND_DL_HOSTW` stay off.
 
 ## Kernel fast paths
 
