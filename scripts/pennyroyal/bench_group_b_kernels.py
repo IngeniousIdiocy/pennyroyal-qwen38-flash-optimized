@@ -28,11 +28,13 @@ Blackwell's 128 MiB L2):
   - b3:      B3 fused shared-expert gate_up + SiLU vs unfused at M = 1, 4, 8, 16
   - fusions: B1 row-wise GDN_NORM_OUT_FUSE, QSA_SIGMOID_OUT_FUSE, GDN_IN_PROJ_FOLD
              vs unfused baselines at M = 1, 4
-  - b6:      HC_CN_MAX_M=4 (hc_mix_cn vs unfused) and MOE_COLAUNCH_MAX_M=4
-             (moe_colaunch_rowwise vs unfused MoE) at M = 1, 2, 4
-  - hc_tc:   Persistent Tensor-Core HC (`hc_cn_down_up_tc`, `hc_mix_tc`) vs
-             current 3-kernel HC (`hc_cn_apply_norm + hc_mix_sm120`) and Triton
-             at M = 2, 4, 8, 16
+  - b6:          HC_CN_MAX_M=4 (hc_mix_cn vs unfused) and MOE_COLAUNCH_MAX_M=4
+                 (moe_colaunch_rowwise vs unfused MoE) at M = 1, 2, 4
+  - hc_tc:       Persistent Tensor-Core HC (`hc_cn_down_up_tc`, `hc_mix_tc`) vs
+                 current 3-kernel HC (`hc_cn_apply_norm + hc_mix_sm120`) and Triton
+                 at M = 2, 4, 8, 16
+  - tc_out_fuse: Unified TC GDN/QSA out_proj fusion (SPLIT_K=6/8) and Triton
+                 SGLANG_SM120_TRITON_W8A16_TUNED_M16 vs baselines at M = 4, 8, 16
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from __future__ import annotations
 import argparse
 import gc
 import math
+import os
 import statistics
 import subprocess
 import sys
@@ -839,11 +842,205 @@ def bench_hc_tc(
     torch.cuda.empty_cache()
 
 
+def bench_tc_out_fuse(
+    device: torch.device,
+    rows: list[int],
+    working_set_bytes: int,
+    roof_gbps: float,
+) -> None:
+    from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
+    from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import gdn_gated_norm_pdl_d128
+    from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+        prealloc_rowwise_fp8_out_fuse_tc_scratch,
+        rowwise_fp8_gdn_norm_out_tc,
+        rowwise_fp8_qsa_sigmoid_out_tc,
+    )
+    from sglang.srt.layers.quantization import w8a16_gemv as triton_w8a16
+
+    triton_w8a16.prealloc(device)
+    prealloc_rowwise_fp8_out_fuse_tc_scratch(device)
+    tc_rows = [m for m in rows if 2 <= m <= 16] or [4, 8, 16]
+
+    print("\n" + "=" * 120)
+    print(
+        "[SC-GDNQSA] Triton TUNED_M16 table fix & Unified TC GDN/QSA out_proj fusion "
+        "(SPLIT_K=6/8) vs baselines"
+    )
+    print("=" * 120)
+
+    # 1) Triton SGLANG_SM120_TRITON_W8A16_TUNED_M16 A/B on (640, 2560) and (1280, 2560)
+    print("\n--- 1) Triton SGLANG_SM120_TRITON_W8A16_TUNED_M16 (plain GEMV shapes) ---")
+    prev_tuned = os.environ.get("SGLANG_SM120_TRITON_W8A16_TUNED_M16")
+    try:
+        for label, n, k, layers in (
+            ("qsa_indexer", 640, 2560, 12),
+            ("shared_gate_up", 1280, 2560, 48),
+        ):
+            n_copies = _num_copies(n * k + n * 4, working_set_bytes)
+            ws, ss = [], []
+            for i in range(n_copies):
+                w, s = _make_rowwise_fp8(n, k, device, seed=5100 + n + i)
+                ws.append(w)
+                ss.append(s)
+
+            for m in tc_rows:
+                xs = [torch.randn((m, k), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+                outs = [torch.empty((m, n), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+                bytes_moved = n * k + n * 4 + (m * k + m * n) * 2
+
+                os.environ["SGLANG_SM120_TRITON_W8A16_TUNED_M16"] = "0"
+                base_us, _, _ = _bench_cuda_graph(
+                    lambda i: triton_w8a16.w8a16_gemv(xs[i], ws[i], ss[i], out=outs[i]),
+                    n_copies,
+                    device=device,
+                )
+                os.environ["SGLANG_SM120_TRITON_W8A16_TUNED_M16"] = "1"
+                tuned_us, _, _ = _bench_cuda_graph(
+                    lambda i: triton_w8a16.w8a16_gemv(xs[i], ws[i], ss[i], out=outs[i]),
+                    n_copies,
+                    device=device,
+                )
+                base_gbps = bytes_moved / (base_us * 1e-6) / 1e9
+                tuned_gbps = bytes_moved / (tuned_us * 1e-6) / 1e9
+                print(
+                    f"  {label:<15} ({n},{k}) M={m:>2}: "
+                    f"Triton_off={base_us:6.2f} us ({base_gbps:4.0f} GB/s) | "
+                    f"TUNED_M16={tuned_us:6.2f} us ({tuned_gbps:4.0f} GB/s, {100*tuned_gbps/roof_gbps:4.1f}% roof) | "
+                    f"{base_us / tuned_us:.2f}x | {layers}L delta={(tuned_us - base_us) * layers:+6.1f} us"
+                )
+                del xs, outs
+
+            del ws, ss
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        # 2) Unified TC GDN_NORM_OUT (2560, 6144) x 36L vs PDL+Triton & Triton B5 (off/on)
+        n, k = 2560, 6144
+        n_copies = _num_copies(n * k + n * 4, working_set_bytes)
+        ws, ss, nws = [], [], []
+        for i in range(n_copies):
+            w, s = _make_rowwise_fp8(n, k, device, seed=5500 + i)
+            ws.append(w)
+            ss.append(s)
+            nws.append((1.0 + 0.1 * torch.randn(128, device=device)).to(torch.bfloat16))
+
+        print("\n--- 2) GDN gated-RMSNorm + out_proj (2560, 6144) x 36 layers ---")
+        for m in tc_rows:
+            xs = [torch.randn((m, k), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+            qkvzs = [torch.randn((m, 16384), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+            z3s = [q[:, 10240:].unflatten(1, (48, 128)) for q in qkvzs]
+            z2s = [q[:, 10240:] for q in qkvzs]
+            outs = [torch.empty((m, n), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+            bytes_moved = n * k + n * 4 + (2 * m * k + m * n) * 2
+
+            os.environ["SGLANG_SM120_TRITON_W8A16_TUNED_M16"] = "0"
+            pdl_triton_us, _, _ = _bench_cuda_graph(
+                lambda i: triton_w8a16.w8a16_gemv(
+                    gdn_gated_norm_pdl_d128(xs[i], z3s[i], nws[i], 1e-6),
+                    ws[i],
+                    ss[i],
+                    out=outs[i],
+                ),
+                n_copies,
+                device=device,
+            )
+            b5_off_us, _, _ = _bench_cuda_graph(
+                lambda i: triton_w8a16.w8a16_gemv_norm_gated(
+                    xs[i], ws[i], ss[i], z2s[i], nws[i], 128, 1e-6, False, out=outs[i]
+                ),
+                n_copies,
+                device=device,
+            )
+            os.environ["SGLANG_SM120_TRITON_W8A16_TUNED_M16"] = "1"
+            b5_tuned_us, _, _ = _bench_cuda_graph(
+                lambda i: triton_w8a16.w8a16_gemv_norm_gated(
+                    xs[i], ws[i], ss[i], z2s[i], nws[i], 128, 1e-6, False, out=outs[i]
+                ),
+                n_copies,
+                device=device,
+            )
+            tc6_us, _, _ = _bench_cuda_graph(
+                lambda i: rowwise_fp8_gdn_norm_out_tc(
+                    xs[i], z3s[i], nws[i], 1e-6, ws[i], ss[i], out=outs[i], is_sigmoid=False, split_k=6
+                ),
+                n_copies,
+                device=device,
+            )
+            tc8_us, _, _ = _bench_cuda_graph(
+                lambda i: rowwise_fp8_gdn_norm_out_tc(
+                    xs[i], z3s[i], nws[i], 1e-6, ws[i], ss[i], out=outs[i], is_sigmoid=False, split_k=8
+                ),
+                n_copies,
+                device=device,
+            )
+            best_tc = min(tc6_us, tc8_us)
+            gbps = bytes_moved / (best_tc * 1e-6) / 1e9
+            print(
+                f"  M={m:>2}: PDL+Triton={pdl_triton_us:6.2f} us | "
+                f"B5_off={b5_off_us:6.2f} us | B5_tuned={b5_tuned_us:6.2f} us | "
+                f"TC_sk6={tc6_us:6.2f} us | TC_sk8={tc8_us:6.2f} us "
+                f"(best {gbps:4.0f} GB/s, {100*gbps/roof_gbps:4.1f}% roof) | "
+                f"36L vs PDL+Tr={(best_tc - pdl_triton_us)*36:+6.1f} us, "
+                f"vs B5_off={(best_tc - b5_off_us)*36:+6.1f} us"
+            )
+            del xs, qkvzs, z3s, z2s, outs
+
+        # 3) Unified TC QSA_SIGMOID_OUT (2560, 6144) x 12L vs fused_sigmoid_mul + Triton
+        print("\n--- 3) QSA sigmoid-gate + o_proj (2560, 6144) x 12 layers ---")
+        os.environ["SGLANG_SM120_TRITON_W8A16_TUNED_M16"] = "0"
+        for m in tc_rows:
+            xs = [torch.randn((m, k), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+            qgs = [torch.randn((m, 2 * k), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+            gates = [q.view(m, 24, 512)[:, :, 256:] for q in qgs]
+            outs = [torch.empty((m, n), dtype=torch.bfloat16, device=device) for _ in range(n_copies)]
+            bytes_moved = n * k + n * 4 + (2 * m * k + m * n) * 2
+
+            unfused_us, _, _ = _bench_cuda_graph(
+                lambda i: triton_w8a16.w8a16_gemv(
+                    fused_sigmoid_mul(xs[i], gates[i], inplace=False), ws[i], ss[i], out=outs[i]
+                ),
+                n_copies,
+                device=device,
+            )
+            tc6_us, _, _ = _bench_cuda_graph(
+                lambda i: rowwise_fp8_qsa_sigmoid_out_tc(
+                    xs[i], gates[i], ws[i], ss[i], out=outs[i], split_k=6
+                ),
+                n_copies,
+                device=device,
+            )
+            tc8_us, _, _ = _bench_cuda_graph(
+                lambda i: rowwise_fp8_qsa_sigmoid_out_tc(
+                    xs[i], gates[i], ws[i], ss[i], out=outs[i], split_k=8
+                ),
+                n_copies,
+                device=device,
+            )
+            best_tc = min(tc6_us, tc8_us)
+            gbps = bytes_moved / (best_tc * 1e-6) / 1e9
+            print(
+                f"  M={m:>2}: sigmoid_mul+Triton={unfused_us:6.2f} us | "
+                f"TC_sk6={tc6_us:6.2f} us | TC_sk8={tc8_us:6.2f} us "
+                f"(best {gbps:4.0f} GB/s, {100*gbps/roof_gbps:4.1f}% roof) | "
+                f"12L delta={(best_tc - unfused_us)*12:+6.1f} us"
+            )
+            del xs, qgs, gates, outs
+
+        del ws, ss, nws
+        gc.collect()
+        torch.cuda.empty_cache()
+    finally:
+        if prev_tuned is None:
+            os.environ.pop("SGLANG_SM120_TRITON_W8A16_TUNED_M16", None)
+        else:
+            os.environ["SGLANG_SM120_TRITON_W8A16_TUNED_M16"] = prev_tuned
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Group B SM120 kernel microbenchmark suite")
     parser.add_argument(
         "--section",
-        choices=["all", "roof", "gemv", "b3", "fusions", "b6", "hc_tc"],
+        choices=["all", "roof", "gemv", "b3", "fusions", "b6", "hc_tc", "tc_out_fuse"],
         default="all",
         help="Benchmark section to run (default: all)",
     )
@@ -906,6 +1103,8 @@ def main() -> None:
         bench_b6(device, ws_bytes)
     if args.section in ("all", "hc_tc"):
         bench_hc_tc(device, ws_bytes, roof_gbps)
+    if args.section in ("all", "tc_out_fuse"):
+        bench_tc_out_fuse(device, args.rows, ws_bytes, roof_gbps)
 
 
 if __name__ == "__main__":

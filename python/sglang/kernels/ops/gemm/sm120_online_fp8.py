@@ -663,6 +663,12 @@ def _prealloc_w8a16_gemv_scratch(device: torch.device) -> None:
         )
 
         prealloc_rowwise_fp8_gemv_scratch(device)
+    if envs.SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC.get():
+        from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+            prealloc_rowwise_fp8_out_fuse_tc_scratch,
+        )
+
+        prealloc_rowwise_fp8_out_fuse_tc_scratch(device)
     if not w8a16_gemv_enabled():
         return
     from sglang.srt.layers.quantization.w8a16_gemv import prealloc

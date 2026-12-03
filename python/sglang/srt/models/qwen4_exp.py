@@ -1647,6 +1647,12 @@ class Qwen4ExpLayerExtensionMixin:
                         )
 
                         prealloc_rowwise_fp8_gemv_scratch(module.weight.device)
+                    if envs.SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC.get():
+                        from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+                            prealloc_rowwise_fp8_out_fuse_tc_scratch,
+                        )
+
+                        prealloc_rowwise_fp8_out_fuse_tc_scratch(module.weight.device)
                     if w8a16_gemv_enabled():
                         # Materialize the GEMV's split-K scratch now, before
                         # any CUDA graph is captured (donor fp8.py:969-979).
@@ -2187,6 +2193,23 @@ class Qwen4ExpAttentionDecoderLayer(
                     rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144,
                 )
 
+                if envs.SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC.get():
+                    from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+                        qsa_sigmoid_out_proj_tc_supported,
+                        rowwise_fp8_qsa_sigmoid_out_tc,
+                    )
+
+                    tc_pair = qsa_sigmoid_out_proj_tc_supported(
+                        attn_output, gate, self.o_proj, check_enabled=False
+                    )
+                    if tc_pair is not None:
+                        w_nk, s_1d = tc_pair
+                        return rowwise_fp8_qsa_sigmoid_out_tc(
+                            attn_output,
+                            gate,
+                            w_nk,
+                            s_1d,
+                        )
                 if qsa_sigmoid_out_proj_supported(attn_output, gate, self.o_proj):
                     return mxfp8_w8a16_gemv_sigmoid_mul_k6144(
                         attn_output,

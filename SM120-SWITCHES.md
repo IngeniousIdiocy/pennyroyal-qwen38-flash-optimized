@@ -52,8 +52,9 @@ The following switches are off unless set:
   (`scripts/pennyroyal/launch_sm120.sh`) sets
   `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP=1`.
 - Row-wise FP8 decode GEMV & fusion opt-ins (pending GPU A/B):
-  `SGLANG_SM120_ROWWISE_FP8_GEMV`, `SGLANG_SM120_ROWWISE_FP8_FUSIONS`, and
-  `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU`.
+  `SGLANG_SM120_ROWWISE_FP8_GEMV`, `SGLANG_SM120_ROWWISE_FP8_FUSIONS`,
+  `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU`, `SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC`,
+  and `SGLANG_SM120_TRITON_W8A16_TUNED_M16`.
 - Sparse sampled verify opt-ins (pending GPU A/B):
   `SGLANG_SM120_SPEC_SPARSE_VERIFY` and `SGLANG_SM120_SPEC_SPARSE_TOPK`.
 - Prefill opt-ins (pending SM120 GPU A/B and parity validation):
@@ -115,6 +116,8 @@ acceptance 3.55 in both. Their kernels are still tested in isolation (see
 | `SGLANG_SM120_ROWWISE_FP8_GEMV` | off | opt-in: SM120 CUDA W8A16 GEMV for row-wise FP8 dense linears and `lm_head` at M = 1..4 | upstream Triton `_w8a16_gemv_kernel` | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:34` | no (off) | no (off) |
 | `SGLANG_SM120_ROWWISE_FP8_FUSIONS` | off | opt-in: enables row-wise FP8 mode for `GDN_NORM_OUT_FUSE`, `QSA_SIGMOID_OUT_FUSE`, `GDN_IN_PROJ_FOLD` and `MOE_COLAUNCH` | MXFP8-only fusion paths (idle on row-wise online FP8) | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:38` | no (off) | no (off) |
 | `SGLANG_SM120_ROWWISE_FP8_GEMV_SILU` | off | opt-in: fused row-wise FP8 `gate_up + SiLU(gate) * up` GEMV for shared-expert MLP at M = 1..8 | separate `gate_up` GEMV then `SiluAndMul` | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv_silu.py:110` | no (off) | no (off) |
+| `SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC` | off | opt-in: unified SM120 streaming Tensor-Core kernel fusing GDN per-head gated RMSNorm + `out_proj` and QSA sigmoid gate + `o_proj` for row-wise FP8 at M = 2..16 (`BLOCK_N=64`, `K_chunk=128`, `SPLIT_K=6/8`; keeps M = 1 on v1) | separate norm/gate + Triton `w8a16_gemv` (or v1 `GDN_NORM_OUT_FUSE` / `QSA_SIGMOID_OUT_FUSE`) | `python/sglang/kernels/ops/gemm/rowwise_fp8_out_fuse_tc.py:44` | no (off) | no (off; M = 2..16 only) |
+| `SGLANG_SM120_TRITON_W8A16_TUNED_M16` | off | opt-in: SM120-tuned Triton `w8a16_gemv` M = 2..16 tile table overrides for `(640, 2560)` QSA indexer, `(1280, 2560)` shared-expert `gate_up`, and fused-norm `(2560, 6144)` (`(2560, 640)` unchanged) | donor `_BY_SHAPE` / `_BY_SHAPE_M16` / `_FUSED_NORM_BY_SHAPE` tables | `python/sglang/srt/layers/quantization/w8a16_gemv.py:536` | no (off) | no (off; M = 2..16 only) |
 | `SGLANG_SM120_GDN_NORM_OUT_FUSE` | on | GDN gated norm fused into the out_proj GEMV (MXFP8; row-wise FP8 up to `GDN_NORM_OUT_FUSE_MAX_M` when `ROWWISE_FP8_FUSIONS` is on) | separate norm and GEMV | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:19`, `:639` | no at defaults (needs MXFP8 or `ROWWISE_FP8_FUSIONS=1`) | no at defaults (needs MXFP8 or `ROWWISE_FP8_FUSIONS=1`) |
 | `SGLANG_SM120_GDN_PDL_NORM` | on | GDN gated norm as a PDL kernel ahead of the GEMV | unfused norm (or v3.1.7 Triton `_norm_out_proj_fused`) | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:496` | yes: 36 per round | yes: 36 per step |
 | `SGLANG_SM120_QSA_SIGMOID_OUT_FUSE` | on | QSA sigmoid gate fused into the o_proj GEMV (MXFP8; row-wise FP8 up to `QSA_SIGMOID_OUT_FUSE_MAX_M` when `ROWWISE_FP8_FUSIONS` is on) | separate gate and GEMV | `python/sglang/kernels/ops/gemm/mxfp8_w8a16_gemv.py:24`, `:728` | no at defaults (needs MXFP8 or `ROWWISE_FP8_FUSIONS=1`) | no at defaults (needs MXFP8 or `ROWWISE_FP8_FUSIONS=1`) |
@@ -256,7 +259,7 @@ without an SM120 GPU.
 |---|---|---|
 | `test_sm120_switches.py` (CPU) | all | spellings, defaults against this page, renamed names stop startup, this page and `environ.py` list the same names |
 | `test_sm120_moe_kernels.py` | `MOE_MARLIN_GEMV`, `FUSE_ROUTER_W13`, `MOE_SUM_SHARED_GATE`, `ROUTER_GEMV_TOPK`, `ROUTER_FUSED_TOPK`, `ROUTER_V2`, `BF16_MOE_GEMV`, `MOE_COLAUNCH` (MXFP8 & row-wise FP8, M = 1..4); in-place Marlin repack; `moe_align_small_m` | FP32 MoE math (stock `fused_marlin_moe` meets the same bound); in-place repack byte-identical to out-of-place; stable top-10; stock `moe_align_block_size` grouping |
-| `test_sm120_gemv_kernels.py` | `BF16_GEMV`, `BF16_GEMV_V2`, `MXFP8_GEMV`, `MXFP8_GEMV_SILU`, `ROWWISE_FP8_GEMV`, `ROWWISE_FP8_GEMV_SILU`, `ROWWISE_FP8_FUSIONS`, `GDN_NORM_OUT_FUSE`, `QSA_SIGMOID_OUT_FUSE`, `GDN_IN_PROJ_FOLD`, `GDN_PDL_NORM` | FP32 dequantize-and-multiply (stock `F.linear` meets the same bound) |
+| `test_sm120_gemv_kernels.py` | `BF16_GEMV`, `BF16_GEMV_V2`, `MXFP8_GEMV`, `MXFP8_GEMV_SILU`, `ROWWISE_FP8_GEMV`, `ROWWISE_FP8_GEMV_SILU`, `ROWWISE_FP8_FUSIONS`, `ROWWISE_FP8_OUT_FUSE_TC`, `TRITON_W8A16_TUNED_M16`, `GDN_NORM_OUT_FUSE`, `QSA_SIGMOID_OUT_FUSE`, `GDN_IN_PROJ_FOLD`, `GDN_PDL_NORM` | FP32 dequantize-and-multiply (stock `F.linear` meets the same bound); 10x CUDA-graph replay counter-reset verification |
 | `test_sm120_attention_kernels.py` | `FUSED_FP8_KV_STORE`, `QSA_COMPACT_KV`, `QSA_SPARSE_GQA_DECODE`, `FAST_TOPK_SPLITK`, `GDN_QKVZBA_VIEWS` | stock quantize-and-scatter, stock Triton gather (bitwise); FP32 sparse attention (stock `qsa_sparse_attention` meets the same bound); single-pass top-k; Triton split |
 | `test_sm120_hc_kernels.py` | `HC_MIX_CUDA`, `HC_CN_MIX_FUSE` (M = 1..4), `HC_COMBINE_NORM`, `HC_CN_DOWN_UP_TC` (M = 2..16 + CUDA-graph replay) | FP32 HyperConnection math (the Triton mix meets the same bound); stock grouped RMSNorm |
 | `test_sm120_gdn_ple_kernels.py` | `FUSED_CONV_GDN`, `FUSED_CONV_GDN_NORM`, `PLE_POST_FUSE` | FP64 gated delta rule (stock conv state, bitwise); the model's unfused PLE path |

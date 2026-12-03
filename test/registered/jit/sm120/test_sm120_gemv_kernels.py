@@ -399,5 +399,256 @@ def test_extract_rowwise_fp8_linear_layouts():
     assert extract_rowwise_fp8_linear(mod_mx) is None
 
 
+# ----------------------------------------- Unified TC GDN/QSA Out-Proj Fuse
+@pytest.mark.parametrize("split_k", [6, 8])
+@pytest.mark.parametrize("norm_dtype", [torch.bfloat16, torch.float32])
+@pytest.mark.parametrize("sigmoid", [False, True])
+@pytest.mark.parametrize("m", [2, 3, 4, 8, 16])
+def test_rowwise_fp8_gdn_norm_out_tc(m, sigmoid, norm_dtype, split_k):
+    """SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC: unified TC GDN gated RMSNorm + out_proj (strided 3D z, SPLIT_K=6/8)."""
+    from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+        rowwise_fp8_gdn_norm_out_tc,
+    )
+
+    n, k = 2560, 6144
+    x = _x(m, k, seed=10000 + m * 13 + split_k)
+    z = _qkvz_with_z_view(m, 10100 + m * 17 + split_k)
+    assert not z.is_contiguous()
+    norm_w = (1 + 0.1 * torch.randn(128, generator=torch.Generator().manual_seed(10200))).to(norm_dtype).to(DEVICE)
+    w, s, wd = _rowwise_weight(n, k, seed=10300)
+    a = bf16_round(_gated_rmsnorm(x, z, norm_w, 1e-6, sigmoid))
+    ref = a @ wd.T
+    absdot = a.abs() @ wd.abs().T
+    bound = gemv_bound(ref, absdot, k) + BF16_ULP * absdot
+    out = rowwise_fp8_gdn_norm_out_tc(
+        x, z, norm_w, 1e-6, w, s, is_sigmoid=sigmoid, split_k=split_k
+    )
+    assert_within(
+        f"rowwise gdn norm out tc M={m} split_k={split_k} sig={sigmoid}",
+        out,
+        ref,
+        bound,
+    )
+
+
+@pytest.mark.parametrize("split_k", [6, 8])
+@pytest.mark.parametrize("gate_layout", ["2d", "heads", "interleaved_heads"])
+@pytest.mark.parametrize("m", [2, 3, 4, 8, 16])
+def test_rowwise_fp8_qsa_sigmoid_out_tc(m, gate_layout, split_k):
+    """SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC: unified TC QSA sigmoid gate + o_proj (2D/strided 3D gate, SPLIT_K=6/8)."""
+    from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+        rowwise_fp8_qsa_sigmoid_out_tc,
+    )
+
+    n, k = 2560, 6144
+    attn = _x(m, k, seed=11000 + m * 19 + split_k)
+    gate_src = _x(m, 2 * k, seed=11100 + m * 23 + split_k)
+    if gate_layout == "2d":
+        gate = gate_src[:, k:]
+    elif gate_layout == "heads":
+        gate = gate_src[:, k:].unflatten(1, (24, 256))
+    else:
+        # Interleaved [M, 24, 512] -> [M, 24, 256] view matching Qwen3.5 forward_prepare_native.
+        gate = gate_src.view(m, 24, 512)[:, :, 256:]
+    w, s, wd = _rowwise_weight(n, k, seed=11200)
+    a = bf16_round(attn.float() * torch.sigmoid(gate.reshape(m, k).float()))
+    ref = a @ wd.T
+    absdot = a.abs() @ wd.abs().T
+    bound = gemv_bound(ref, absdot, k) + BF16_ULP * absdot
+    out = rowwise_fp8_qsa_sigmoid_out_tc(attn, gate, w, s, split_k=split_k)
+    assert_within(
+        f"rowwise qsa sigmoid out tc {gate_layout} M={m} split_k={split_k}",
+        out,
+        ref,
+        bound,
+    )
+
+
+def test_rowwise_fp8_out_fuse_tc_edge_shapes_and_guards(monkeypatch):
+    """Verify non-multiple-of-64 N, split_k=1 direct epilogue, strided z_stride_h, and M=2..16 dispatch guards."""
+    import types
+
+    from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+        gdn_gated_norm_out_proj_tc_supported,
+        qsa_sigmoid_out_proj_tc_supported,
+        rowwise_fp8_gdn_norm_out_tc,
+        rowwise_fp8_qsa_sigmoid_out_tc,
+    )
+
+    # Non-multiple-of-64 N with split_k=1 (direct epilogue) and split_k=2 (split-K epilogue).
+    m, n, k = 5, 300, 512
+    x = _x(m, k, seed=12000)
+    z_src = _x(m, 4 * 256, seed=12001).view(m, 4, 256)
+    z = z_src[:, :, 128:]  # non-contiguous along both dim 0 and dim 1
+    norm_w = (1 + 0.1 * torch.randn(128, generator=torch.Generator().manual_seed(12002))).to(torch.bfloat16).to(DEVICE)
+    w, s, wd = _rowwise_weight(n, k, seed=12003)
+    a_gdn = bf16_round(_gated_rmsnorm(x, z, norm_w, 1e-6, False))
+    ref_gdn = a_gdn @ wd.T
+    abs_gdn = a_gdn.abs() @ wd.abs().T
+    bound_gdn = gemv_bound(ref_gdn, abs_gdn, k) + BF16_ULP * abs_gdn
+    for sk in (1, 2):
+        out = rowwise_fp8_gdn_norm_out_tc(x, z, norm_w, 1e-6, w, s, split_k=sk)
+        assert_within(f"tc gdn edge N={n} split_k={sk}", out, ref_gdn, bound_gdn)
+
+    a_qsa = bf16_round(x.float() * torch.sigmoid(z.reshape(m, k).float()))
+    ref_qsa = a_qsa @ wd.T
+    abs_qsa = a_qsa.abs() @ wd.abs().T
+    bound_qsa = gemv_bound(ref_qsa, abs_qsa, k) + BF16_ULP * abs_qsa
+    for sk in (1, 2):
+        out = rowwise_fp8_qsa_sigmoid_out_tc(x, z, w, s, split_k=sk)
+        assert_within(f"tc qsa edge N={n} split_k={sk}", out, ref_qsa, bound_qsa)
+
+    # Dispatch guards: default off, M=1 stays on v1, M=2..16 engages, M=17 rejected.
+    w6, s6, _ = _rowwise_weight(2560, 6144, seed=12010)
+    linear = types.SimpleNamespace(
+        weight=w6.t(),
+        weight_scale=s6.view(1, 2560),
+        bias=None,
+        input_is_parallel=True,
+        reduce_results=False,
+        tp_size=1,
+        use_decode_attn_tp=False,
+    )
+    norm_mod = types.SimpleNamespace(
+        weight=norm_w,
+        bias=None,
+        group_size=None,
+        norm_before_gate=True,
+        activation="swish",
+        eps=1e-6,
+    )
+    monkeypatch.setenv("SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC", "0")
+    assert gdn_gated_norm_out_proj_tc_supported(_x(4, 6144, 1), _qkvz_with_z_view(4, 2), norm_mod, linear) is None
+    assert qsa_sigmoid_out_proj_tc_supported(_x(4, 6144, 1), _x(4, 6144, 2), linear) is None
+
+    monkeypatch.setenv("SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC", "1")
+    assert gdn_gated_norm_out_proj_tc_supported(_x(1, 6144, 1), _qkvz_with_z_view(1, 2), norm_mod, linear) is None
+    assert gdn_gated_norm_out_proj_tc_supported(_x(2, 6144, 1), _qkvz_with_z_view(2, 2), norm_mod, linear) is not None
+    assert gdn_gated_norm_out_proj_tc_supported(_x(16, 6144, 1), _qkvz_with_z_view(16, 2), norm_mod, linear) is not None
+    assert gdn_gated_norm_out_proj_tc_supported(_x(17, 6144, 1), _qkvz_with_z_view(17, 2), norm_mod, linear) is None
+
+    assert qsa_sigmoid_out_proj_tc_supported(_x(1, 6144, 1), _x(1, 6144, 2), linear) is None
+    assert qsa_sigmoid_out_proj_tc_supported(_x(2, 6144, 1), _x(2, 12288, 2).view(2, 24, 512)[:, :, 256:], linear) is not None
+    assert qsa_sigmoid_out_proj_tc_supported(_x(16, 6144, 1), _x(16, 6144, 2), linear) is not None
+    assert qsa_sigmoid_out_proj_tc_supported(_x(17, 6144, 1), _x(17, 6144, 2), linear) is None
+
+
+@pytest.mark.parametrize("split_k", [6, 8])
+@pytest.mark.parametrize("m", [4, 16])
+def test_rowwise_fp8_out_fuse_tc_cuda_graph_replay(m, split_k):
+    """10 back-to-back CUDA graph replays verifying self-resetting split-K counters for GDN + QSA TC kernels."""
+    from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+        _get_tc_splitk_scratch,
+        prealloc_rowwise_fp8_out_fuse_tc_scratch,
+        rowwise_fp8_gdn_norm_out_tc,
+        rowwise_fp8_qsa_sigmoid_out_tc,
+    )
+
+    n, k = 2560, 6144
+    prealloc_rowwise_fp8_out_fuse_tc_scratch(torch.device(DEVICE))
+    norm_w = (1 + 0.1 * torch.randn(128, generator=torch.Generator().manual_seed(13000))).to(torch.bfloat16).to(DEVICE)
+    w_gdn, s_gdn, wd_gdn = _rowwise_weight(n, k, seed=13001)
+    w_qsa, s_qsa, wd_qsa = _rowwise_weight(n, k, seed=13002)
+
+    x_gdn = _x(m, k, seed=13010)
+    qkvz = _x(m, 16384, seed=13011)
+    z_view = qkvz[:, 10240:].unflatten(1, (48, 128))
+    out_gdn = torch.empty((m, n), dtype=torch.bfloat16, device=DEVICE)
+
+    x_qsa = _x(m, k, seed=13012)
+    qgate = _x(m, 2 * k, seed=13013)
+    gate_view = qgate.view(m, 24, 512)[:, :, 256:]
+    out_qsa = torch.empty((m, n), dtype=torch.bfloat16, device=DEVICE)
+
+    # Eager warmup before CUDA graph capture.
+    rowwise_fp8_gdn_norm_out_tc(x_gdn, z_view, norm_w, 1e-6, w_gdn, s_gdn, out=out_gdn, split_k=split_k)
+    rowwise_fp8_qsa_sigmoid_out_tc(x_qsa, gate_view, w_qsa, s_qsa, out=out_qsa, split_k=split_k)
+    torch.cuda.synchronize()
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        rowwise_fp8_gdn_norm_out_tc(x_gdn, z_view, norm_w, 1e-6, w_gdn, s_gdn, out=out_gdn, split_k=split_k)
+        rowwise_fp8_qsa_sigmoid_out_tc(x_qsa, gate_view, w_qsa, s_qsa, out=out_qsa, split_k=split_k)
+    torch.cuda.synchronize()
+
+    for rep in range(10):
+        x_gdn.copy_(_x(m, k, seed=13100 + rep * 7))
+        qkvz.copy_(_x(m, 16384, seed=13200 + rep * 7))
+        x_qsa.copy_(_x(m, k, seed=13300 + rep * 7))
+        qgate.copy_(_x(m, 2 * k, seed=13400 + rep * 7))
+        graph.replay()
+        torch.cuda.synchronize()
+
+        a_g = bf16_round(_gated_rmsnorm(x_gdn, z_view, norm_w, 1e-6, False))
+        ref_g = a_g @ wd_gdn.T
+        abs_g = a_g.abs() @ wd_gdn.abs().T
+        assert_within(
+            f"tc gdn graph replay {rep} M={m} sk={split_k}",
+            out_gdn,
+            ref_g,
+            gemv_bound(ref_g, abs_g, k) + BF16_ULP * abs_g,
+        )
+
+        a_q = bf16_round(x_qsa.float() * torch.sigmoid(gate_view.reshape(m, k).float()))
+        ref_q = a_q @ wd_qsa.T
+        abs_q = a_q.abs() @ wd_qsa.abs().T
+        assert_within(
+            f"tc qsa graph replay {rep} M={m} sk={split_k}",
+            out_qsa,
+            ref_q,
+            gemv_bound(ref_q, abs_q, k) + BF16_ULP * abs_q,
+        )
+
+    _, counters = _get_tc_splitk_scratch(torch.device(DEVICE))
+    assert int(torch.count_nonzero(counters).item()) == 0
+
+
+def test_triton_w8a16_tuned_m16_plans_and_accuracy(monkeypatch):
+    """SGLANG_SM120_TRITON_W8A16_TUNED_M16: verify plan overrides, cache isolation, and Triton accuracy."""
+    from sglang.srt.layers.quantization import w8a16_gemv as triton_w8a16
+
+    sms = 188
+    triton_w8a16.prealloc(torch.device(DEVICE))
+
+    # Default off: donor table preserved byte-for-byte.
+    monkeypatch.setenv("SGLANG_SM120_TRITON_W8A16_TUNED_M16", "0")
+    assert triton_w8a16._plan(16, 640, 2560, False, 1, sms) == (32, 128, 20, True, None, 4, 3)
+    assert triton_w8a16._plan(16, 1280, 2560, False, 1, sms) == (16, 64, 10, True, None, 4, 3)
+    assert triton_w8a16._norm_plan(16, 2560, 6144, 128, 1, sms) == (64, 128, 4, True, None, 8, 3)
+    down_off_m16 = triton_w8a16._plan(16, 2560, 640, False, 1, sms)
+    m1_off = triton_w8a16._plan(1, 1280, 2560, False, 1, sms)
+
+    # Opt-in on: physics-audited SM120 configs for M=2..16; M=1 and (2560, 640) untouched.
+    monkeypatch.setenv("SGLANG_SM120_TRITON_W8A16_TUNED_M16", "1")
+    for m in (4, 8, 16):
+        assert triton_w8a16._plan(m, 640, 2560, False, 1, sms) == (16, 128, 5, True, None, 2, 2)
+        assert triton_w8a16._plan(m, 1280, 2560, False, 1, sms) == (16, 128, 4, True, None, 2, 3)
+        assert triton_w8a16._norm_plan(m, 2560, 6144, 128, 1, sms) == (64, 128, 6, True, None, 4, 3)
+    assert triton_w8a16._plan(16, 2560, 640, False, 1, sms) == down_off_m16
+    assert triton_w8a16._plan(1, 1280, 2560, False, 1, sms) == m1_off
+
+    # Verify numerical accuracy of the 3 tuned Triton shapes at M=4, 8, 16.
+    for n, k in ((640, 2560), (1280, 2560)):
+        w, s, wd = _rowwise_weight(n, k, seed=14000 + n)
+        for m in (4, 8, 16):
+            x = _x(m, k, seed=14100 + n + m)
+            ref = x.float() @ wd.T
+            bound = gemv_bound(ref, x.float().abs() @ wd.abs().T, k)
+            out = triton_w8a16.w8a16_gemv(x, w, s)
+            assert_within(f"triton tuned_m16 ({n},{k}) M={m}", out, ref, bound)
+
+    w_out, s_out, wd_out = _rowwise_weight(2560, 6144, seed=14200)
+    nw = (1 + 0.1 * torch.randn(128, generator=torch.Generator().manual_seed(14201))).to(torch.bfloat16).to(DEVICE)
+    for m in (4, 8, 16):
+        x = _x(m, 6144, seed=14210 + m)
+        z2d = _x(m, 6144, seed=14220 + m)
+        a = bf16_round(_gated_rmsnorm(x, z2d.unflatten(1, (48, 128)), nw, 1e-6, False))
+        ref = a @ wd_out.T
+        absdot = a.abs() @ wd_out.abs().T
+        bound = gemv_bound(ref, absdot, 6144) + BF16_ULP * absdot
+        out = triton_w8a16.w8a16_gemv_norm_gated(x, w_out, s_out, z2d, nw, 128, 1e-6, False)
+        assert_within(f"triton tuned_m16 fused_norm M={m}", out, ref, bound)
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

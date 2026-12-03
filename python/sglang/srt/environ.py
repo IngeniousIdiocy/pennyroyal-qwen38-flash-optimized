@@ -1775,10 +1775,12 @@ class Envs:
     SGLANG_SM120_ROUTER_GEMV_TOPK = EnvSwitch(True)
     SGLANG_SM120_ROUTER_V2 = EnvSwitch(True)
     # Opt-in (off by default until GPU A/B): row-wise FP8 CUDA GEMV, fusions,
-    # fused shared-expert gate_up+SiLU, and M > 16 dynamic FP8 scaled_mm prefill.
+    # fused shared-expert gate_up+SiLU, unified multi-row TC GDN/QSA out_proj
+    # fusion (M = 2..16), and M > 16 dynamic FP8 scaled_mm prefill.
     SGLANG_SM120_ROWWISE_FP8_FUSIONS = EnvSwitch(False)
     SGLANG_SM120_ROWWISE_FP8_GEMV = EnvSwitch(False)
     SGLANG_SM120_ROWWISE_FP8_GEMV_SILU = EnvSwitch(False)
+    SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC = EnvSwitch(False)
     SGLANG_SM120_ROWWISE_FP8_PREFILL_MM = EnvSwitch(False)
     # Opt-in (off by default): FlashInfer radix top-k inside sparse verify
     # instead of torch.topk (requires SGLANG_SM120_SPEC_SPARSE_VERIFY).
@@ -1786,6 +1788,10 @@ class Envs:
     # Opt-in (off by default): target-only sampling verify on the top-KP logits
     # instead of full-vocabulary probabilities when every request has top_k <= 248.
     SGLANG_SM120_SPEC_SPARSE_VERIFY = EnvSwitch(False)
+    # Opt-in (off by default until GPU A/B): SM120-tuned Triton w8a16_gemv
+    # M=2..16 tile table entries for (640, 2560), (1280, 2560), and fused-norm
+    # (2560, 6144).
+    SGLANG_SM120_TRITON_W8A16_TUNED_M16 = EnvSwitch(False)
     # NVMe PLE reader (tools/ple_nvme/ssd_stream). SGLANG_SSD_STREAM_RAM_TABLE
     # (1 / 0 / auto) is resolved by the reader itself, see its config.py.
     SGLANG_SSD_STREAM_GRAPH_READY_SIGNAL = EnvSwitch(True)

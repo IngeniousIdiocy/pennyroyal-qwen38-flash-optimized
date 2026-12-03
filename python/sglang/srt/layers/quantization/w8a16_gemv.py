@@ -515,15 +515,38 @@ _TUNED = _expand(_BY_SHAPE, (1, 4, 16))
 _TUNED.update(_expand(_BY_SHAPE_M16, (16,)))
 _TUNED.update(_expand(_BY_SHAPE_M1, (1,)))
 
+# Opt-in SM120 (188-SM) physics-audited overrides for M = 2..16 (buckets 4 and 16),
+# gated by SGLANG_SM120_TRITON_W8A16_TUNED_M16 (default off until GPU A/B):
+#   * (640, 2560)  QSA index_qk_proj: replaces untuned (32,128,SPLITS=20,4w,3s)
+#     with (16,128,5,2w,2s) -> 200 CTAs, k_iters=4, 4x less split-K scratch.
+#   * (1280, 2560) shared expert gate_up: replaces half-cacheline/5-wave
+#     (16,64,SPLITS=10,4w,3s) with (16,128,4,2w,3s) -> 320 CTAs, full 128B line,
+#     2 warps, 2.5x less split-K scratch.
+# Note: (2560, 640) shared expert down_proj is intentionally untouched (80 CTAs
+# on alt_stream preserves 108 SMs for concurrent W13).
+_BY_SHAPE_TUNED_M16 = {
+    (1, False, 640, 2560): (16, 128, 5, True, None, 2, 2),
+    (1, False, 1280, 2560): (16, 128, 4, True, None, 2, 3),
+}
+_TUNED_WITH_M16 = dict(_TUNED)
+_TUNED_WITH_M16.update(_expand(_BY_SHAPE_TUNED_M16, (4, 16)))
+
+
+def _triton_w8a16_tuned_m16_enabled() -> bool:
+    return bool(envs.SGLANG_SM120_TRITON_W8A16_TUNED_M16.get())
+
 
 def _prev_pow2(v: int) -> int:
     return 1 << max(0, v.bit_length() - 1)
 
 
 @functools.lru_cache(maxsize=512)
-def _plan(M: int, N: int, K: int, contig_n: bool, w_bytes: int, sms: int):
+def _plan_cached(
+    M: int, N: int, K: int, contig_n: bool, w_bytes: int, sms: int, tuned_m16: bool
+):
     """(BLOCK_N, BLOCK_K, SPLITS, USE_DOT, W_KN, num_warps, num_stages) for one call."""
-    tuned = _TUNED.get((w_bytes, contig_n, _m_bucket(M), N, K))
+    table = _TUNED_WITH_M16 if tuned_m16 else _TUNED
+    tuned = table.get((w_bytes, contig_n, _m_bucket(M), N, K))
     if tuned is not None:
         return _fit(M, N, tuned)
     if contig_n:
@@ -559,6 +582,13 @@ def _plan(M: int, N: int, K: int, contig_n: bool, w_bytes: int, sms: int):
             splits = cand
             break
     return _fit(M, N, (block_n, block_k, splits, use_dot, None, warps, 3))
+
+
+def _plan(M: int, N: int, K: int, contig_n: bool, w_bytes: int, sms: int):
+    """(BLOCK_N, BLOCK_K, SPLITS, USE_DOT, W_KN, num_warps, num_stages) for one call."""
+    return _plan_cached(
+        M, N, K, contig_n, w_bytes, sms, _triton_w8a16_tuned_m16_enabled()
+    )
 
 
 def _fit(M: int, N: int, cfg, n_blocks: Optional[int] = None):
@@ -785,15 +815,25 @@ _FUSED_NORM_BY_SHAPE = {
     (16, 2560, 6144, 128): (64, 128, 4, True, None, 8, 3),
 }
 
+# Opt-in SM120 (188-SM) fused-norm override (SGLANG_SM120_TRITON_W8A16_TUNED_M16):
+# replaces 160-CTA SPLITS=4 (28 idle SMs) with 240-CTA SPLITS=6, 4w, 3s (2 CTAs/SM fit).
+_FUSED_NORM_BY_SHAPE_TUNED_M16 = {
+    (4, 2560, 6144, 128): (64, 128, 6, True, None, 4, 3),
+    (16, 2560, 6144, 128): (64, 128, 6, True, None, 4, 3),
+}
+
 
 @functools.lru_cache(maxsize=128)
-def _norm_plan(M: int, N: int, K: int, G: int, w_bytes: int, sms: int):
+def _norm_plan_cached(
+    M: int, N: int, K: int, G: int, w_bytes: int, sms: int, tuned_m16: bool
+):
     """A plan for the fused-norm GEMV: same as `_plan` but with BLOCK_K == G."""
-    tuned = _FUSED_NORM_BY_SHAPE.get((_m_bucket(M), N, K, G))
+    table = _FUSED_NORM_BY_SHAPE_TUNED_M16 if tuned_m16 else _FUSED_NORM_BY_SHAPE
+    tuned = table.get((_m_bucket(M), N, K, G))
     if tuned is not None:
         return _fit(M, N, tuned)
-    block_n, block_k, splits, use_dot, w_kn, warps, stages = _plan(
-        M, N, K, False, w_bytes, sms
+    block_n, block_k, splits, use_dot, w_kn, warps, stages = _plan_cached(
+        M, N, K, False, w_bytes, sms, tuned_m16
     )
     if block_k == G:
         return (block_n, block_k, splits, use_dot, w_kn, warps, stages)
@@ -803,6 +843,13 @@ def _norm_plan(M: int, N: int, K: int, G: int, w_bytes: int, sms: int):
     divs = [d for d in range(1, min(n_kb, _MAX_SPLITS) + 1) if n_kb % d == 0]
     splits = min(divs, key=lambda d: abs(d - want))
     return _fit(M, N, (block_n, G, splits, use_dot, w_kn, warps, stages))
+
+
+def _norm_plan(M: int, N: int, K: int, G: int, w_bytes: int, sms: int):
+    """A plan for the fused-norm GEMV: same as `_plan` but with BLOCK_K == G."""
+    return _norm_plan_cached(
+        M, N, K, G, w_bytes, sms, _triton_w8a16_tuned_m16_enabled()
+    )
 
 
 def w8a16_gemv_norm_gated_supported(

@@ -989,11 +989,13 @@ class Qwen3_5GatedDeltaNet(nn.Module):
 
         # Gated norm + out_proj dispatch order (mutually exclusive):
         # 1. GDN_FUSED_GATED_NORM (opt-in, M=1): fused inside conv+GDN decode kernel
-        # 2. GDN_NORM_OUT_FUSE (MXFP8 or row-wise FP8 when ROWWISE_FP8_FUSIONS=1):
+        # 2. ROWWISE_FP8_OUT_FUSE_TC (opt-in, M=2..16): unified SM120 streaming TC kernel
+        #    fusing per-head GatedRMSNorm + row-wise FP8 out_proj (keeps M=1 on v1 below)
+        # 3. GDN_NORM_OUT_FUSE (MXFP8 or row-wise FP8 when ROWWISE_FP8_FUSIONS=1):
         #    single CUDA PDL kernel fusing RMSNormGated + out_proj GEMV
-        # 3. GDN_PDL_NORM: standalone CUDA PDL gated RMSNorm + self.out_proj
-        # 4. _norm_out_proj_fused: upstream Triton norm-into-GEMV fold (reachable when GDN_PDL_NORM=0)
-        # 5. Unfused self.norm + self.out_proj
+        # 4. GDN_PDL_NORM: standalone CUDA PDL gated RMSNorm + self.out_proj
+        # 5. _norm_out_proj_fused: upstream Triton norm-into-GEMV fold (reachable when GDN_PDL_NORM=0)
+        # 6. Unfused self.norm + self.out_proj
         fused_norm_done = [False]
         if (
             envs.SGLANG_SM120_GDN_FUSED_GATED_NORM.get()
@@ -1041,6 +1043,27 @@ class Qwen3_5GatedDeltaNet(nn.Module):
                 a=a,
                 b=b,
             )
+
+        if envs.SGLANG_SM120_ROWWISE_FP8_OUT_FUSE_TC.get():
+            from sglang.kernels.ops.gemm.rowwise_fp8_out_fuse_tc import (
+                gdn_gated_norm_out_proj_tc_supported,
+                rowwise_fp8_gdn_norm_out_tc,
+            )
+
+            tc_norm_pair = gdn_gated_norm_out_proj_tc_supported(
+                core_attn_out, z, self.norm, self.out_proj, check_enabled=False
+            )
+            if tc_norm_pair is not None:
+                w_nk, s_1d = tc_norm_pair
+                return rowwise_fp8_gdn_norm_out_tc(
+                    core_attn_out,
+                    z,
+                    self.norm.weight,
+                    self.norm.eps,
+                    w_nk,
+                    s_1d,
+                    is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
+                )
 
         if gdn_gated_norm_out_proj_supported(core_attn_out, z, self.norm, self.out_proj):
             return mxfp8_w8a16_gemv_gated_norm_k6144(
