@@ -30,6 +30,9 @@ Blackwell's 128 MiB L2):
              vs unfused baselines at M = 1, 4
   - b6:      HC_CN_MAX_M=4 (hc_mix_cn vs unfused) and MOE_COLAUNCH_MAX_M=4
              (moe_colaunch_rowwise vs unfused MoE) at M = 1, 2, 4
+  - hc_tc:   Persistent Tensor-Core HC (`hc_cn_down_up_tc`, `hc_mix_tc`) vs
+             current 3-kernel HC (`hc_cn_apply_norm + hc_mix_sm120`) and Triton
+             at M = 2, 4, 8, 16
 """
 
 from __future__ import annotations
@@ -729,11 +732,118 @@ def bench_b6(
     torch.cuda.empty_cache()
 
 
+def bench_hc_tc(
+    device: torch.device,
+    working_set_bytes: int,
+    roof_gbps: float,
+) -> None:
+    from sglang.kernels.ops.elementwise.hc_cn_down_up_tc_sm120 import (
+        hc_cn_down_up_tc_with_inject,
+        hc_mix_tc_with_inject,
+        prealloc_hc_tc_scratch,
+    )
+    from sglang.kernels.ops.elementwise.hc_combine_apply_norm import (
+        hc_combine_apply_norm,
+        hc_combine_apply_norm_precomputed,
+    )
+    from sglang.kernels.ops.elementwise import hc_mix_sm120 as hcm
+    from sglang.kernels.ops.gemm.sm120_online_fp8 import _SCALE_ATTR, quantize_rowwise_fp8
+    from sglang.srt.layers.hc_mix_triton import fused_hc_mix
+
+    prealloc_hc_tc_scratch(device)
+
+    hc, hs, lowrank, layers = 4, 2560, 320, 97
+    d = hc * hs
+    # Weight footprint per layer: w_down + w_up + scales + inject_weight + norm_weight
+    w_bytes = (lowrank * d + d * lowrank) + (lowrank + d) * 4 + (hc * d + d) * 2
+    n_hc = _num_copies(w_bytes, working_set_bytes)
+
+    w_downs, w_ups, injects, norm_ws = [], [], [], []
+    for i in range(n_hc):
+        gen = torch.Generator(device="cpu").manual_seed(6000 + i)
+        qd, sd = quantize_rowwise_fp8(
+            (torch.randn((lowrank, d), generator=gen) * 0.02).to(torch.bfloat16).to(device)
+        )
+        qu, su = quantize_rowwise_fp8(
+            (torch.randn((d, lowrank), generator=gen) * 0.05).to(torch.bfloat16).to(device)
+        )
+        pd = torch.nn.Parameter(qd, requires_grad=False)
+        pu = torch.nn.Parameter(qu, requires_grad=False)
+        setattr(pd, _SCALE_ATTR, sd)
+        setattr(pu, _SCALE_ATTR, su)
+        w_downs.append(pd)
+        w_ups.append(pu)
+        injects.append((torch.randn((hc, d), generator=gen) * 0.02).to(torch.bfloat16).to(device))
+        norm_ws.append((0.1 * torch.randn(d, generator=gen)).to(torch.bfloat16).to(device))
+
+    print("\n" + "=" * 124)
+    print(
+        f"[HC_TC] Persistent Tensor-Core HC (`hc_cn_down_up_tc` & `hc_mix_tc`) vs 3-kernel CUDA / Triton "
+        f"(97 calls/rd, {n_hc} rotating copies = {n_hc * w_bytes / (1024**2):.0f} MiB)"
+    )
+    print("=" * 124)
+    hdr = (
+        f"{'M':>3} | {'3-kern/Triton us':>16} {'97L us':>8} | "
+        f"{'TC fused us':>11} {'GB/s':>7} {'%roof':>6} {'97L us':>8} | "
+        f"{'speedup':>8} {'97L delta':>11} | {'TC mix-only us':>14}"
+    )
+    print(hdr)
+    print("-" * len(hdr))
+
+    for m in (2, 4, 8, 16):
+        bouts = [torch.randn((m, hs), dtype=torch.bfloat16, device=device) for _ in range(n_hc)]
+        resids = [torch.randn((m, d), dtype=torch.bfloat16, device=device) for _ in range(n_hc)]
+        normeds = [torch.randn((m, d), dtype=torch.bfloat16, device=device) for _ in range(n_hc)]
+        alphas = [torch.full((m, hc), 1.0, dtype=torch.float32, device=device) for _ in range(n_hc)]
+
+        if m <= 8:
+            def _baseline(i: int) -> None:
+                _, out_n = hc_combine_apply_norm_precomputed(
+                    bouts[i], resids[i], alphas[i], norm_ws[i], 1e-6
+                )
+                hcm.hc_mix_sm120_with_inject(out_n, w_downs[i], w_ups[i], injects[i], hc, hs)
+        else:
+            # At M = 16, current production falls back to hc_combine_apply_norm (with hc_cn_gate)
+            # + Triton fused_hc_mix because hc_mix_sm120 caps at M <= 8.
+            def _baseline(i: int) -> None:
+                _, out_n = hc_combine_apply_norm(
+                    bouts[i], resids[i], normeds[i], injects[i], norm_ws[i], 1e-6
+                )
+                fused_hc_mix(out_n, w_downs[i], w_ups[i], hc, hs)
+
+        def _tc_fused(i: int) -> None:
+            hc_cn_down_up_tc_with_inject(
+                bouts[i], resids[i], alphas[i], norm_ws[i], 1e-6,
+                w_downs[i], w_ups[i], injects[i], hc, hs,
+            )
+
+        def _tc_mix_only(i: int) -> None:
+            hc_mix_tc_with_inject(normeds[i], w_downs[i], w_ups[i], injects[i], hc, hs)
+
+        base_us, _, _ = _bench_cuda_graph(_baseline, n_hc, device=device)
+        tc_us, _, _ = _bench_cuda_graph(_tc_fused, n_hc, device=device)
+        mix_us, _, _ = _bench_cuda_graph(_tc_mix_only, n_hc, device=device)
+
+        bytes_moved = w_bytes + (m * (hs + d + d + d + hs)) * 2 + m * hc * 8
+        gbps = bytes_moved / (tc_us * 1e-6) / 1e9
+        pct_roof = 100.0 * gbps / roof_gbps if roof_gbps > 0 else 0.0
+        print(
+            f"{m:>3} | {base_us:>16.2f} {base_us * layers:>8.1f} | "
+            f"{tc_us:>11.2f} {gbps:>7.0f} {pct_roof:>5.1f}% {tc_us * layers:>8.1f} | "
+            f"{base_us / tc_us:>7.2f}x {(tc_us - base_us) * layers:+8.1f} us | {mix_us:>14.2f}"
+        )
+        del bouts, resids, normeds, alphas
+
+    del w_downs, w_ups, injects, norm_ws
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Group B SM120 kernel microbenchmark suite")
     parser.add_argument(
         "--section",
-        choices=["all", "roof", "gemv", "b3", "fusions", "b6"],
+        choices=["all", "roof", "gemv", "b3", "fusions", "b6", "hc_tc"],
         default="all",
         help="Benchmark section to run (default: all)",
     )
@@ -794,6 +904,8 @@ def main() -> None:
         bench_fusions(device, args.rows, ws_bytes, roof_gbps)
     if args.section in ("all", "b6"):
         bench_b6(device, ws_bytes)
+    if args.section in ("all", "hc_tc"):
+        bench_hc_tc(device, ws_bytes, roof_gbps)
 
 
 if __name__ == "__main__":

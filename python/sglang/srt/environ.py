@@ -1723,6 +1723,9 @@ class Envs:
     SGLANG_SM120_GDN_PDL_NORM = EnvSwitch(True)
     SGLANG_SM120_GDN_QKVZBA_VIEWS = EnvSwitch(True)
     SGLANG_SM120_GDN_WY_STRIDED_INPUT = EnvSwitch(True)
+    # Opt-in (off by default): single-launch persistent Tensor-Core HC
+    # combine+norm+down+up(+inject) and standalone mix for M = 2..16.
+    SGLANG_SM120_HC_CN_DOWN_UP_TC = EnvSwitch(False)
     SGLANG_SM120_HC_CN_MIX_FUSE = EnvSwitch(True)
     SGLANG_SM120_HC_CN_MAX_M = EnvInt(1)
     SGLANG_SM120_HC_COMBINE_NORM = EnvSwitch(True)

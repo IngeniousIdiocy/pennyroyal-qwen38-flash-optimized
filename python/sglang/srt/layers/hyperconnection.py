@@ -268,18 +268,29 @@ class GatedResidual(HyperConnectionBase):
         w_down = self.input_mix_weight_down.weight
         w_up = self.input_mix_weight_up.weight
         norm_w = self.hc_norm.weight
+        from sglang.kernels.ops.elementwise.hc_cn_down_up_tc_sm120 import (
+            hc_mix_tc,
+            hc_mix_tc_supported,
+            hc_mix_tc_with_inject,
+        )
+
         _sm120_mix_active = False
-        if (
-            prenormed is None
-            and hasattr(self, "block_inject_weight")
-            and self.block_inject_weight.weight.dtype == torch.bfloat16
-        ):
-            from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
-                hc_mix_sm120_supported,
-            )
-            _sm120_mix_active = hc_mix_sm120_supported(
+        if prenormed is None:
+            _sm120_mix_active = hc_mix_tc_supported(
                 hyper_input, w_down, w_up, self.hc_count, self.hidden_size
             )
+            if (
+                not _sm120_mix_active
+                and hasattr(self, "block_inject_weight")
+                and self.block_inject_weight.weight.dtype == torch.bfloat16
+            ):
+                from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
+                    hc_mix_sm120_supported,
+                )
+
+                _sm120_mix_active = hc_mix_sm120_supported(
+                    hyper_input, w_down, w_up, self.hc_count, self.hidden_size
+                )
         if (
             prenormed is None
             and not _sm120_mix_active
@@ -328,6 +339,36 @@ class GatedResidual(HyperConnectionBase):
                 hyper_input_normed,
                 self.input_mix_weight_down.weight.data,
                 self._mix_up_weight_padded,
+                self.hc_count,
+                self.hidden_size,
+            ).to(self.params_dtype)
+        elif hc_mix_tc_supported(
+            hyper_input_normed,
+            self.input_mix_weight_down.weight,
+            self.input_mix_weight_up.weight,
+            self.hc_count,
+            self.hidden_size,
+        ):
+            if (
+                hasattr(self, "block_inject_weight")
+                and self.block_inject_weight.weight.dtype == torch.bfloat16
+                and self.block_inject_weight.weight.is_contiguous()
+                and self.block_inject_weight.weight.device == hyper_input_normed.device
+                and self.block_inject_weight.weight.shape == (4, 10240)
+            ):
+                mixed_input, precomputed_alpha = hc_mix_tc_with_inject(
+                    hyper_input_normed,
+                    self.input_mix_weight_down.weight,
+                    self.input_mix_weight_up.weight,
+                    self.block_inject_weight.weight.data,
+                    self.hc_count,
+                    self.hidden_size,
+                )
+                return mixed_input, (hyper_input, hyper_input_normed, precomputed_alpha)
+            mixed_input = hc_mix_tc(
+                hyper_input_normed,
+                self.input_mix_weight_down.weight,
+                self.input_mix_weight_up.weight,
                 self.hc_count,
                 self.hidden_size,
             ).to(self.params_dtype)
@@ -491,6 +532,59 @@ class GatedResidual(HyperConnectionBase):
         ):
             hyper_input, _hyper_input_normed, precomputed_alpha = residuals
             if precomputed_alpha is not None:
+                from sglang.kernels.ops.elementwise.hc_cn_down_up_tc_sm120 import (
+                    hc_cn_down_up_tc,
+                    hc_cn_down_up_tc_supported,
+                    hc_cn_down_up_tc_with_inject,
+                )
+
+                if (
+                    next_hc.hc_count == self.hc_count
+                    and next_hc.hidden_size == self.hidden_size
+                    and hc_cn_down_up_tc_supported(
+                        block_output,
+                        hyper_input,
+                        precomputed_alpha,
+                        next_hc.hc_norm.weight,
+                        next_hc.input_mix_weight_down.weight,
+                        next_hc.input_mix_weight_up.weight,
+                        self.hc_count,
+                        self.hidden_size,
+                    )
+                ):
+                    if (
+                        hasattr(next_hc, "block_inject_weight")
+                        and next_hc.block_inject_weight.weight.dtype == torch.bfloat16
+                        and next_hc.block_inject_weight.weight.is_contiguous()
+                        and next_hc.block_inject_weight.weight.device == block_output.device
+                        and next_hc.block_inject_weight.weight.shape == (4, 10240)
+                    ):
+                        mixed_input, out_r, out_n, next_alpha = hc_cn_down_up_tc_with_inject(
+                            block_output,
+                            hyper_input,
+                            precomputed_alpha,
+                            next_hc.hc_norm.weight.data,
+                            next_hc.hc_norm.variance_epsilon,
+                            next_hc.input_mix_weight_down.weight,
+                            next_hc.input_mix_weight_up.weight,
+                            next_hc.block_inject_weight.weight.data,
+                            self.hc_count,
+                            self.hidden_size,
+                        )
+                        return mixed_input, (out_r, out_n, next_alpha)
+                    mixed_input, out_r, out_n = hc_cn_down_up_tc(
+                        block_output,
+                        hyper_input,
+                        precomputed_alpha,
+                        next_hc.hc_norm.weight.data,
+                        next_hc.hc_norm.variance_epsilon,
+                        next_hc.input_mix_weight_down.weight,
+                        next_hc.input_mix_weight_up.weight,
+                        self.hc_count,
+                        self.hidden_size,
+                    )
+                    return mixed_input, (out_r, out_n)
+
                 from sglang.kernels.ops.elementwise.hc_mix_sm120 import (
                     hc_mix_cn_sm120,
                     hc_mix_cn_sm120_supported,

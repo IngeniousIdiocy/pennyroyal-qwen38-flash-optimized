@@ -60,6 +60,8 @@ The following switches are off unless set:
   `SGLANG_SM120_ROWWISE_FP8_PREFILL_MM`, `SGLANG_SM120_QSA_MQA_KSPLIT`,
   `SGLANG_SM120_QSA_PAGED_PREFILL`, `SGLANG_SM120_QSA_PREFILL_SM120_TILES`,
   `SGLANG_SM120_HC_COMBINE_NORM_PREFILL`, and `SGLANG_SM120_MARLIN_EMPTY_CACHE`.
+- Persistent Tensor-Core HyperConnection opt-in (pending SM120 GPU A/B):
+  `SGLANG_SM120_HC_CN_DOWN_UP_TC`.
 
 ## Kernel fast paths
 
@@ -126,6 +128,7 @@ acceptance 3.55 in both. Their kernels are still tested in isolation (see
 | `SGLANG_SM120_GDN_QKVZBA_VIEWS` | on | for batch <= 4, q/k/v/z/b/a are views into the fused projection output | upstream Triton split kernel | `python/sglang/kernels/ops/attention/triton_gdn_fused_proj.py:298` | yes: the Triton split kernel does not run in decode | yes: the Triton split kernel runs only in prefill |
 | `SGLANG_SM120_HC_MIX_CUDA` | on | CUDA HyperConnection mix kernel; also gates `HC_CN_MIX_FUSE` | Triton HyperConnection mix | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:14` | yes | yes |
 | `SGLANG_SM120_HC_CN_MIX_FUSE` | on | combine-norm fused with the next mix | separate launches | `python/sglang/kernels/ops/elementwise/hc_mix_sm120.py:15` | yes, in the M = 1 draft layer only (`HC_CN_MAX_M` = 1) | yes: in every layer (`hc_mix_cn` kernels, 7.6 % of GPU time) |
+| `SGLANG_SM120_HC_CN_DOWN_UP_TC` | off | opt-in: single-launch persistent Tensor-Core (`mma.sync.m16n8k16`) HyperConnection fused combine+norm+down+up(+inject) and standalone mix for M = 2..16 | `hc_mix_sm120` (M = 2..8) or Triton `hc_mix_triton` / `hc_norm_mix2` (M = 9..16) | `python/sglang/kernels/ops/elementwise/hc_cn_down_up_tc_sm120.py:99`, `:138` | no (off) | no (off; M = 2..16 only) |
 | `SGLANG_SM120_HC_COMBINE_NORM` | on | fused HyperConnection combine + apply + norm | upstream combine and norm | `python/sglang/kernels/ops/elementwise/hc_combine_apply_norm.py:18` | yes | yes: 95 launches in 59 steps; the other combine-norms are fused into the `hc_mix_cn` kernels |
 | `SGLANG_SM120_HC_COMBINE_NORM_PREFILL` | off | opt-in: single-launch fused HyperConnection combine + per-branch Gemma RMSNorm for prefill (`M > 32`), avoiding the 84 MB `out_residual` HBM re-read per layer | separate `hc_combine` and `grouped_gemma_rmsnorm` launches | `python/sglang/kernels/ops/elementwise/hc_combine_apply_norm.py:118` | no (off; prefill `M > 32` only) | no (off; prefill `M > 32` only) |
 | `SGLANG_SM120_MARLIN_EMPTY_CACHE` | off | opt-in: allocate Marlin MoE `intermediate_cache13` with `torch.empty` instead of `torch.zeros` when `expert_map is None` (EP=1, unmasked top-k routing; skips ~210 MB zero-fill per layer at `M = 4096`) | `torch.zeros` allocation for `intermediate_cache13` | `python/sglang/srt/layers/moe/fused_moe_triton/fused_marlin_moe.py:397` | no (off; `M <= 8` uses `MOE_MARLIN_GEMV`) | no (off) |
@@ -255,7 +258,7 @@ without an SM120 GPU.
 | `test_sm120_moe_kernels.py` | `MOE_MARLIN_GEMV`, `FUSE_ROUTER_W13`, `MOE_SUM_SHARED_GATE`, `ROUTER_GEMV_TOPK`, `ROUTER_FUSED_TOPK`, `ROUTER_V2`, `BF16_MOE_GEMV`, `MOE_COLAUNCH` (MXFP8 & row-wise FP8, M = 1..4); in-place Marlin repack; `moe_align_small_m` | FP32 MoE math (stock `fused_marlin_moe` meets the same bound); in-place repack byte-identical to out-of-place; stable top-10; stock `moe_align_block_size` grouping |
 | `test_sm120_gemv_kernels.py` | `BF16_GEMV`, `BF16_GEMV_V2`, `MXFP8_GEMV`, `MXFP8_GEMV_SILU`, `ROWWISE_FP8_GEMV`, `ROWWISE_FP8_GEMV_SILU`, `ROWWISE_FP8_FUSIONS`, `GDN_NORM_OUT_FUSE`, `QSA_SIGMOID_OUT_FUSE`, `GDN_IN_PROJ_FOLD`, `GDN_PDL_NORM` | FP32 dequantize-and-multiply (stock `F.linear` meets the same bound) |
 | `test_sm120_attention_kernels.py` | `FUSED_FP8_KV_STORE`, `QSA_COMPACT_KV`, `QSA_SPARSE_GQA_DECODE`, `FAST_TOPK_SPLITK`, `GDN_QKVZBA_VIEWS` | stock quantize-and-scatter, stock Triton gather (bitwise); FP32 sparse attention (stock `qsa_sparse_attention` meets the same bound); single-pass top-k; Triton split |
-| `test_sm120_hc_kernels.py` | `HC_MIX_CUDA`, `HC_CN_MIX_FUSE` (M = 1..4), `HC_COMBINE_NORM` | FP32 HyperConnection math (the Triton mix meets the same bound); stock grouped RMSNorm |
+| `test_sm120_hc_kernels.py` | `HC_MIX_CUDA`, `HC_CN_MIX_FUSE` (M = 1..4), `HC_COMBINE_NORM`, `HC_CN_DOWN_UP_TC` (M = 2..16 + CUDA-graph replay) | FP32 HyperConnection math (the Triton mix meets the same bound); stock grouped RMSNorm |
 | `test_sm120_gdn_ple_kernels.py` | `FUSED_CONV_GDN`, `FUSED_CONV_GDN_NORM`, `PLE_POST_FUSE` | FP64 gated delta rule (stock conv state, bitwise); the model's unfused PLE path |
 | `test_sm120_sparse_verify.py` (CPU + SM120 GPU) | `SPEC_SPARSE_VERIFY`, `SPEC_SPARSE_TOPK`, plus `min_p` verify fix | dense target-only verify (`F.softmax` + `top_k`/`top_p`/`min_p` renorm + `tree_speculative_sampling_target_only`) and non-speculative `Sampler`; fallback triggers, equal-coin paths, and acceptance-rate statistics |
 | `test_sm120_spec_c3.py` | `ADAPTIVE_POLICY`, `ADAPTIVE_STEP_A`, `ADAPTIVE_STEP_B`, `RND_DL_*`, `RND_VT_*`, M = 16 guards | `ConfidenceStepSlot`, `dl_policy`, `vt_policy`, M = 16 dispatch guards (CPU); `dl_kernels`/`vt_kernels` (CUDA) |

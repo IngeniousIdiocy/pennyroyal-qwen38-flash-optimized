@@ -180,5 +180,164 @@ def test_hc_mix_cn(hc_weights, m, with_inject):
     assert_within(f"cn mixed M={m}", out, mix_ref, mix_bound)
 
 
+@pytest.mark.parametrize("m", [2, 3, 4, 8, 16])
+def test_hc_mix_tc(hc_weights, m):
+    """SGLANG_SM120_HC_CN_DOWN_UP_TC (standalone mix, M = 2..16): persistent TC down+up(+inject)."""
+    from sglang.kernels.ops.elementwise.hc_cn_down_up_tc_sm120 import (
+        hc_mix_tc,
+        hc_mix_tc_supported,
+        hc_mix_tc_with_inject,
+    )
+    from sglang.srt.environ import envs
+
+    w = hc_weights
+    xn = _xn(m, 210 + m)
+    ref, bound = _mix_reference(xn, w)
+    with envs.SGLANG_SM120_HC_CN_DOWN_UP_TC.override(False):
+        assert not hc_mix_tc_supported(xn, w["w_down"], w["w_up"], HC, HS)
+    with envs.SGLANG_SM120_HC_CN_DOWN_UP_TC.override(True):
+        assert hc_mix_tc_supported(xn, w["w_down"], w["w_up"], HC, HS)
+        assert not hc_mix_tc_supported(xn[:1], w["w_down"], w["w_up"], HC, HS)
+    out = hc_mix_tc(xn, w["w_down"], w["w_up"], HC, HS)
+    assert_within(f"hc_mix_tc M={m}", out, ref, bound)
+    mixed, alpha = hc_mix_tc_with_inject(xn, w["w_down"], w["w_up"], w["inject"], HC, HS)
+    alpha_ref, alpha_err = _alpha_reference(xn, w["inject"])
+    assert_within(f"hc_mix_tc+inject M={m}", mixed, ref, bound)
+    assert_within(f"hc_mix_tc alpha M={m}", alpha, alpha_ref, alpha_err)
+
+
+@pytest.mark.parametrize("with_inject", [False, True])
+@pytest.mark.parametrize("m", [2, 3, 4, 8, 16])
+def test_hc_cn_down_up_tc(hc_weights, m, with_inject):
+    """SGLANG_SM120_HC_CN_DOWN_UP_TC (fused CN+mix, M = 2..16): single-launch persistent TC kernel."""
+    from sglang.kernels.ops.elementwise.hc_cn_down_up_tc_sm120 import (
+        hc_cn_down_up_tc,
+        hc_cn_down_up_tc_supported,
+        hc_cn_down_up_tc_with_inject,
+    )
+    from sglang.srt.environ import envs
+
+    w = hc_weights
+    gen = torch.Generator().manual_seed(377 + m)
+    block_out = torch.randn((m, HS), generator=gen).to(torch.bfloat16).to(DEVICE)
+    residual = (torch.randn((m, D), generator=gen) * 4).to(torch.bfloat16).to(DEVICE)
+    prev_alpha = (2 * torch.sigmoid(torch.randn((m, HC), generator=gen))).float().to(DEVICE)
+
+    with envs.SGLANG_SM120_HC_CN_DOWN_UP_TC.override(False):
+        assert not hc_cn_down_up_tc_supported(
+            block_out, residual, prev_alpha, w["norm_w"], w["w_down"], w["w_up"], HC, HS
+        )
+    with envs.SGLANG_SM120_HC_CN_DOWN_UP_TC.override(True):
+        assert hc_cn_down_up_tc_supported(
+            block_out, residual, prev_alpha, w["norm_w"], w["w_down"], w["w_up"], HC, HS
+        )
+        assert not hc_cn_down_up_tc_supported(
+            block_out[:1], residual[:1], prev_alpha[:1], w["norm_w"], w["w_down"], w["w_up"], HC, HS
+        )
+
+    r, r_bound, n, n_bound = _combine_norm_reference(
+        block_out, residual, prev_alpha, torch.zeros_like(prev_alpha), w["norm_w"]
+    )
+    n_bf16 = bf16_round(n)
+    mix_ref, mix_bound = _mix_reference(n_bf16, w, dxn=n_bound)
+
+    if with_inject:
+        out, out_r, out_n, alpha = hc_cn_down_up_tc_with_inject(
+            block_out, residual, prev_alpha, w["norm_w"], 1e-6, w["w_down"], w["w_up"], w["inject"], HC, HS
+        )
+        alpha_ref, alpha_err = _alpha_reference(n_bf16, w["inject"])
+        alpha_err = alpha_err + 0.5 * (n_bound @ w["inject"].float().abs().T) / HC
+        assert_within(f"tc cn next alpha M={m}", alpha, alpha_ref, alpha_err)
+    else:
+        out, out_r, out_n = hc_cn_down_up_tc(
+            block_out, residual, prev_alpha, w["norm_w"], 1e-6, w["w_down"], w["w_up"], HC, HS
+        )
+    assert_within(f"tc cn out_r M={m}", out_r, r, r_bound)
+    assert_within(f"tc cn out_n M={m}", out_n, n, n_bound)
+    assert_within(f"tc cn mixed M={m}", out, mix_ref, mix_bound)
+
+
+@pytest.mark.parametrize("m", [4, 16])
+def test_hc_cn_down_up_tc_cuda_graph_replay(hc_weights, m):
+    """Verify monotonic uint64_t barrier is race-free & deterministic across 12+ CUDA-graph replays."""
+    from sglang.kernels.ops.elementwise.hc_cn_down_up_tc_sm120 import (
+        hc_cn_down_up_tc_with_inject,
+        hc_mix_tc_with_inject,
+        prealloc_hc_tc_scratch,
+    )
+
+    w = hc_weights
+    prealloc_hc_tc_scratch(torch.device(DEVICE))
+
+    static_bo = torch.empty((m, HS), dtype=torch.bfloat16, device=DEVICE)
+    static_res = torch.empty((m, D), dtype=torch.bfloat16, device=DEVICE)
+    static_alpha = torch.empty((m, HC), dtype=torch.float32, device=DEVICE)
+    static_xn = torch.empty((m, D), dtype=torch.bfloat16, device=DEVICE)
+
+    # Eager warmup to JIT-compile before graph capture.
+    static_bo.zero_()
+    static_res.zero_()
+    static_alpha.fill_(1.0)
+    static_xn.zero_()
+    hc_cn_down_up_tc_with_inject(
+        static_bo, static_res, static_alpha, w["norm_w"], 1e-6, w["w_down"], w["w_up"], w["inject"], HC, HS
+    )
+    hc_mix_tc_with_inject(static_xn, w["w_down"], w["w_up"], w["inject"], HC, HS)
+    torch.cuda.synchronize()
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        cn_out, cn_out_r, cn_out_n, cn_alpha = hc_cn_down_up_tc_with_inject(
+            static_bo, static_res, static_alpha, w["norm_w"], 1e-6, w["w_down"], w["w_up"], w["inject"], HC, HS
+        )
+        mix_out, mix_alpha = hc_mix_tc_with_inject(
+            static_xn, w["w_down"], w["w_up"], w["inject"], HC, HS
+        )
+    torch.cuda.synchronize()
+
+    # 12 back-to-back replays with fresh distinct inputs each iteration.
+    for step in range(12):
+        gen = torch.Generator().manual_seed(900 + m * 31 + step)
+        bo = torch.randn((m, HS), generator=gen).to(torch.bfloat16).to(DEVICE)
+        res = (torch.randn((m, D), generator=gen) * 4).to(torch.bfloat16).to(DEVICE)
+        pa = (2 * torch.sigmoid(torch.randn((m, HC), generator=gen))).float().to(DEVICE)
+        xn = torch.randn((m, D), generator=gen).to(torch.bfloat16).to(DEVICE)
+
+        static_bo.copy_(bo)
+        static_res.copy_(res)
+        static_alpha.copy_(pa)
+        static_xn.copy_(xn)
+        graph.replay()
+        torch.cuda.synchronize()
+
+        if step in (0, 5, 11):
+            r, r_bound, n, n_bound = _combine_norm_reference(bo, res, pa, torch.zeros_like(pa), w["norm_w"])
+            n_bf16 = bf16_round(n)
+            cn_mix_ref, cn_mix_bound = _mix_reference(n_bf16, w, dxn=n_bound)
+            cn_alpha_ref, cn_alpha_err = _alpha_reference(n_bf16, w["inject"])
+            cn_alpha_err = cn_alpha_err + 0.5 * (n_bound @ w["inject"].float().abs().T) / HC
+            assert_within(f"graph step={step} cn out_r M={m}", cn_out_r, r, r_bound)
+            assert_within(f"graph step={step} cn out_n M={m}", cn_out_n, n, n_bound)
+            assert_within(f"graph step={step} cn mixed M={m}", cn_out, cn_mix_ref, cn_mix_bound)
+            assert_within(f"graph step={step} cn alpha M={m}", cn_alpha, cn_alpha_ref, cn_alpha_err)
+
+            m_ref, m_bound = _mix_reference(xn, w)
+            ma_ref, ma_err = _alpha_reference(xn, w["inject"])
+            assert_within(f"graph step={step} mix out M={m}", mix_out, m_ref, m_bound)
+            assert_within(f"graph step={step} mix alpha M={m}", mix_alpha, ma_ref, ma_err)
+
+    # Determinism check: identical inputs replay bit-identically.
+    snap_cn = (cn_out.clone(), cn_out_r.clone(), cn_out_n.clone(), cn_alpha.clone())
+    snap_mix = (mix_out.clone(), mix_alpha.clone())
+    graph.replay()
+    torch.cuda.synchronize()
+    assert torch.equal(cn_out, snap_cn[0])
+    assert torch.equal(cn_out_r, snap_cn[1])
+    assert torch.equal(cn_out_n, snap_cn[2])
+    assert torch.equal(cn_alpha, snap_cn[3])
+    assert torch.equal(mix_out, snap_mix[0])
+    assert torch.equal(mix_alpha, snap_mix[1])
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
