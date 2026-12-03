@@ -7,10 +7,12 @@ import triton.language as tl
 
 from sglang.srt.environ import envs
 from sglang.srt.layers import zero_copy_context
+from sglang.srt.speculative.vt_kernels import active_lengths as _vt_active_lengths
 from sglang.srt.utils import is_cuda
 from sglang.srt.utils.custom_op import register_custom_op
 
 _is_cuda = is_cuda()
+_MASK_DP_PAD_MOE = envs.SGLANG_OPT_MASK_DP_PAD_MOE.get()
 
 if _is_cuda:
     from sgl_kernel import moe_sum_reduce
@@ -236,8 +238,6 @@ def fused_marlin_moe(
     topk = topk_ids.shape[1]
     gemm1_n = 2 * N if is_gated else N
 
-    from sglang.srt.speculative.vt_kernels import active_lengths as _vt_active_lengths
-
     vt_lens = _vt_active_lengths()
 
     if (
@@ -264,6 +264,7 @@ def fused_marlin_moe(
         from sglang.kernels.ops.moe import moe_w4a16_gemv as _mw
 
         if _mw.moe_w4a16_gemv_enabled():
+            use_vt = (vt_lens is not None) or _MASK_DP_PAD_MOE
             inter = torch.empty(
                 (M, topk, N),
                 device=hidden_states.device,
@@ -299,6 +300,7 @@ def fused_marlin_moe(
                     topk_ids,
                     inter,
                     mode=-1,
+                    enable_vt=use_vt,
                 )
             output = (
                 hidden_states
@@ -317,6 +319,7 @@ def fused_marlin_moe(
                     w2_global_scale,
                     topk_ids,
                     topk_weights,
+                    use_vt,
                 )
                 return output
             _mw.moe_w4a16_w2_reduce(
@@ -328,6 +331,7 @@ def fused_marlin_moe(
                 topk_weights,
                 output,
                 mode=-1,
+                enable_vt=use_vt,
             )
             return output
 

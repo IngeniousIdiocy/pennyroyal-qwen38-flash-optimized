@@ -103,7 +103,7 @@ def mxfp8_w8a16_gemv_silu(
 # B3: Row-Wise FP8 Fused gate_up + SiLU(gate) * up GEMV (SM120)
 # ---------------------------------------------------------------------------
 
-_ROWWISE_SILU_MAX_M = 16
+_ROWWISE_SILU_MAX_M = 8
 
 
 def rowwise_fp8_w8a16_gemv_silu_enabled() -> bool:

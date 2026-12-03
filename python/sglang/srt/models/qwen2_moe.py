@@ -269,7 +269,11 @@ class Qwen2MoeMLP(nn.Module):
                     x = mxfp8_w8a16_gemv_silu(x, self.gate_up_proj.weight, raw_scale)
                     x, _ = self.down_proj(x)
                     return x
-            else:
+            elif (
+                envs.SGLANG_SM120_ROWWISE_FP8_GEMV_SILU.get()
+                and x.dim() == 2
+                and 1 <= x.shape[0] <= 8
+            ):
                 from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv_silu import (
                     rowwise_fp8_w8a16_gemv_silu,
                     rowwise_fp8_w8a16_gemv_silu_linear_supported,
@@ -885,7 +889,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
             routed_3d = _msg._DEFER_BOX[0]
             _msg._DEFER_BOX[0] = None
             if w2_pack is not None:
-                inter, w2, w2_scale, w2_gscale, topk_ids, topk_weights = w2_pack
+                inter, w2, w2_scale, w2_gscale, topk_ids, topk_weights, use_vt = w2_pack
                 _mw.moe_w4a16_w2_reduce_shared_gate(
                     inter,
                     w2,
@@ -898,6 +902,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
                     self.shared_expert_gate.weight.squeeze(),
                     router_output,
                     mode=-1,
+                    enable_vt=use_vt,
                 )
                 return router_output, None
             elif routed_3d is not None:
@@ -986,7 +991,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
         routed_3d = _msg._DEFER_BOX[0]
         _msg._DEFER_BOX[0] = None
         if w2_pack is not None:
-            inter, w2, w2_scale, w2_gscale, topk_ids, topk_weights = w2_pack
+            inter, w2, w2_scale, w2_gscale, topk_ids, topk_weights, use_vt = w2_pack
             if not use_alt_shared:
                 inter.record_stream(current_stream)
                 topk_ids.record_stream(current_stream)
@@ -1003,6 +1008,7 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
                 self.shared_expert_gate.weight.squeeze(),
                 router_output,
                 mode=-1,
+                enable_vt=use_vt,
             )
             shared_output = None
         elif routed_3d is not None:

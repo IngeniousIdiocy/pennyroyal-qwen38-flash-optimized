@@ -80,13 +80,13 @@ def _combine_norm_reference(block_out, residual, alpha, alpha_err, norm_w, eps=1
 
     r = residual.float().unflatten(-1, (HC, HS)) + block_out.float()[:, None, :] * alpha[:, :, None]
     r = r.flatten(-2)
-    r_bound = BF16_ULP * r.abs() + (block_out.float().abs()[:, None, :] * alpha_err[:, :, None]).flatten(-2)
+    r_bound = BF16_ULP * r.abs() + (block_out.float().abs()[:, None, :] * alpha_err[:, :, None]).flatten(-2) + 1e-6
     norm = GroupedGemmaRMSNorm(D, eps=eps, group_size=HS).to(device=DEVICE, dtype=torch.bfloat16)
     norm.weight.data.copy_(norm_w)
     n = norm(bf16_round(r).to(torch.bfloat16)).float()
     # One ulp of out_n, plus a 1-ulp difference in its input entering both the
-    # element (2^-7) and the branch RMS (2^-7).
-    n_bound = 3 * BF16_ULP * n.abs()
+    # element (2^-7) and the branch RMS (2^-7), plus a near-zero BF16/FMA floor.
+    n_bound = 3 * BF16_ULP * n.abs() + 1e-6
     return r, r_bound, n, n_bound
 
 

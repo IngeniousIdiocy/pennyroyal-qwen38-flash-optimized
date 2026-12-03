@@ -698,7 +698,7 @@ class Qwen3_5GatedDeltaNet(nn.Module):
                         self.in_proj_qkvz.weight_scale_inv,
                         self.in_proj_ba.weight,
                     )
-            else:
+            elif envs.SGLANG_SM120_ROWWISE_FP8_FUSIONS.get():
                 from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
                     extract_rowwise_fp8_linear,
                     rowwise_fp8_w8a16_gemv_with_bf16_aux,
@@ -872,7 +872,7 @@ class Qwen3_5GatedDeltaNet(nn.Module):
                         self.in_proj_qkvz.weight_scale_inv,
                         self.in_proj_ba.weight,
                     )
-                else:
+                elif envs.SGLANG_SM120_ROWWISE_FP8_FUSIONS.get():
                     _cand_pair = extract_rowwise_fp8_linear(self.in_proj_qkvz)
                     if _cand_pair is not None and rowwise_fp8_w8a16_gemv_with_bf16_aux_supported(
                         hidden_states,
@@ -995,12 +995,9 @@ class Qwen3_5GatedDeltaNet(nn.Module):
         # 4. _norm_out_proj_fused: upstream Triton norm-into-GEMV fold (reachable when GDN_PDL_NORM=0)
         # 5. Unfused self.norm + self.out_proj
         fused_norm_done = [False]
-        _out_is_mxfp8 = getattr(self.out_proj, "weight_scale_inv", None) is not None
-        _out_is_rowwise = (not _out_is_mxfp8) and (
-            extract_rowwise_fp8_linear(self.out_proj) is not None
-        )
         if (
-            forward_batch.forward_mode.is_decode_or_idle()
+            envs.SGLANG_SM120_GDN_FUSED_GATED_NORM.get()
+            and forward_batch.forward_mode.is_decode_or_idle()
             and mixed_qkv.shape == (1, 10240)
             and z.dim() == 3
             and z.shape == (1, 48, 128)
@@ -1010,10 +1007,12 @@ class Qwen3_5GatedDeltaNet(nn.Module):
             and getattr(self.norm, "bias", None) is None
             and getattr(self.norm, "group_size", None) is None
             and getattr(self.norm, "norm_before_gate", False)
-            and envs.SGLANG_SM120_GDN_FUSED_GATED_NORM.get()
             and getattr(self.out_proj, "weight", None) is not None
             and self.out_proj.weight.dtype == torch.float8_e4m3fn
-            and (_out_is_mxfp8 or _out_is_rowwise)
+            and (
+                (_out_is_mxfp8 := getattr(self.out_proj, "weight_scale_inv", None) is not None)
+                or extract_rowwise_fp8_linear(self.out_proj) is not None
+            )
         ):
             core_attn_out = self.attn(
                 forward_batch,
@@ -1054,20 +1053,21 @@ class Qwen3_5GatedDeltaNet(nn.Module):
                 is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
             )
 
-        rw_norm_pair = gdn_gated_norm_out_proj_rowwise_supported(
-            core_attn_out, z, self.norm, self.out_proj
-        )
-        if rw_norm_pair is not None:
-            w_nk, s_1d = rw_norm_pair
-            return rowwise_fp8_w8a16_gemv_gated_norm_k6144(
-                core_attn_out,
-                z,
-                self.norm.weight,
-                self.norm.eps,
-                w_nk,
-                s_1d,
-                is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
+        if envs.SGLANG_SM120_ROWWISE_FP8_FUSIONS.get():
+            rw_norm_pair = gdn_gated_norm_out_proj_rowwise_supported(
+                core_attn_out, z, self.norm, self.out_proj
             )
+            if rw_norm_pair is not None:
+                w_nk, s_1d = rw_norm_pair
+                return rowwise_fp8_w8a16_gemv_gated_norm_k6144(
+                    core_attn_out,
+                    z,
+                    self.norm.weight,
+                    self.norm.eps,
+                    w_nk,
+                    s_1d,
+                    is_sigmoid=(getattr(self.norm, "activation", "swish") == "sigmoid"),
+                )
 
         if gdn_gated_norm_pdl_supported(core_attn_out, z, self.norm):
             normed = gdn_gated_norm_pdl_d128(

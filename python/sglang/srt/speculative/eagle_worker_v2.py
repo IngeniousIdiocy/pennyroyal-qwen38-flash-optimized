@@ -857,10 +857,10 @@ class EagleDraftWorker(EagleDraftWorkerBase):
             num_draft_tokens=self.speculative_num_draft_tokens,
             tree_mask_mode=self.tree_mask_mode,
             device=self.device,
-            **(
-                {"vt_confidence": self._vt_conf_buf}
+            vt_confidence=(
+                self._vt_conf_buf
                 if self._vt_enabled and batch.seq_lens.shape[0] == 1
-                else {}
+                else None
             ),
         )
 

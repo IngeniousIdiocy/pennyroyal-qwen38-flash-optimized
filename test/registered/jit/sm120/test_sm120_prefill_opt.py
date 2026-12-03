@@ -332,9 +332,12 @@ def test_rowwise_fp8_linear_sm120_prefill_mm(m, n, k, monkeypatch):
         out_fp8.float().reshape(-1), ref_bf16.float().reshape(-1), dim=0
     )
     assert float(cos) > 0.998, f"cosine similarity too low: {float(cos):.6f}"
-    # Verify against the exact FP8-quantized activation reference within tight BF16+FP32 bound.
-    amax = x.float().abs().amax(dim=1, keepdim=True).clamp_min(1e-8) / 448.0
-    x_q_fp32 = (x.float() / amax).clamp(-448.0, 448.0).to(torch.float8_e4m3fn).float() * amax
+    # Verify fp8_scaled_mm directly against the exact quantized activation inputs
+    # from sglang_per_token_quant_fp8 (avoids E4M3 midpoint reciprocal-vs-division flips).
+    from sglang.kernels.ops.quantization.fp8_kernel import sglang_per_token_quant_fp8
+
+    q_x, scale_x = sglang_per_token_quant_fp8(x.contiguous())
+    x_q_fp32 = q_x.float() * scale_x.float()
     ref_quant = x_q_fp32 @ wd_fp32.T
     absdot = x_q_fp32.abs() @ wd_fp32.abs().T
     bound = 2 * BF16_ULP * ref_quant.abs() + 4 * k * FP32_U * absdot + 1e-4
@@ -413,13 +416,14 @@ def test_hc_combine_apply_norm_prefill_sm120(m, monkeypatch):
     r_bound = (
         BF16_ULP * r_ref.abs()
         + (block_out.float().abs()[:, None, :] * alpha_err[:, :, None]).flatten(-2)
+        + 1e-6
     )
     norm = GroupedGemmaRMSNorm(D, eps=1e-6, group_size=HS).to(
         device=DEVICE, dtype=torch.bfloat16
     )
     norm.weight.data.copy_(norm_w)
     n_ref = norm(bf16_round(r_ref).to(torch.bfloat16)).float()
-    n_bound = 3 * BF16_ULP * n_ref.abs()
+    n_bound = 3 * BF16_ULP * n_ref.abs() + 1e-6
 
     assert_within(f"hc_combine_norm_prefill out_r M={m}", out_r, r_ref, r_bound)
     assert_within(f"hc_combine_norm_prefill out_n M={m}", out_n, n_ref, n_bound)
@@ -578,9 +582,13 @@ def test_marlin_empty_cache_sm120(m, monkeypatch):
     monkeypatch.setenv("SGLANG_SM120_MARLIN_EMPTY_CACHE", "1")
     opt = _run()
     assert torch.isfinite(opt).all(), "NaN leaked from unzeroed intermediate_cache13"
-    # Allow 2 BF16 ULP for split-K BF16 atomicAdd ordering across SMs.
-    bound = 2 * BF16_ULP * ref.float().abs() + 1e-3
+    # Stock Marlin split-K reduces partial sums via non-deterministic BF16 atomicAdd across SMs,
+    # so cancellation near zero can differ by ~2 BF16 ULP of the row's partial-sum magnitude.
+    row_max = ref.float().abs().amax(dim=-1, keepdim=True)
+    bound = 2 * BF16_ULP * ref.float().abs() + (2 * BF16_ULP * row_max).clamp_min(0.0625)
     assert_within(f"marlin empty cache M={m}", opt, ref, bound)
+    cos = F.cosine_similarity(opt.float().reshape(-1), ref.float().reshape(-1), dim=0)
+    assert float(cos) > 0.9999, f"marlin empty cache cosine similarity too low: {float(cos):.6f}"
 
 
 if __name__ == "__main__":

@@ -1719,7 +1719,7 @@ class Envs:
     SGLANG_SM120_GDN_FUSED_GATED_NORM = EnvSwitch(False)
     SGLANG_SM120_GDN_IN_PROJ_FOLD = EnvSwitch(True)
     SGLANG_SM120_GDN_NORM_OUT_FUSE = EnvSwitch(True)
-    SGLANG_SM120_GDN_NORM_OUT_FUSE_MAX_M = EnvInt(4)
+    SGLANG_SM120_GDN_NORM_OUT_FUSE_MAX_M = EnvInt(1)
     SGLANG_SM120_GDN_PDL_NORM = EnvSwitch(True)
     SGLANG_SM120_GDN_QKVZBA_VIEWS = EnvSwitch(True)
     SGLANG_SM120_GDN_WY_STRIDED_INPUT = EnvSwitch(True)
@@ -1766,7 +1766,7 @@ class Envs:
     # Opt-in (off by default): SM120 (BLOCK_N=32, num_warps=4, num_stages=2) tile config for QSA prefill total_q > 512.
     SGLANG_SM120_QSA_PREFILL_SM120_TILES = EnvSwitch(False)
     SGLANG_SM120_QSA_SIGMOID_OUT_FUSE = EnvSwitch(True)
-    SGLANG_SM120_QSA_SIGMOID_OUT_FUSE_MAX_M = EnvInt(4)
+    SGLANG_SM120_QSA_SIGMOID_OUT_FUSE_MAX_M = EnvInt(1)
     SGLANG_SM120_QSA_SPARSE_GQA_DECODE = EnvSwitch(True)
     SGLANG_SM120_ROUTER_FUSED_TOPK = EnvSwitch(True)
     SGLANG_SM120_ROUTER_GEMV_TOPK = EnvSwitch(True)

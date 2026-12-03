@@ -1712,7 +1712,7 @@ class Qwen4ExpLayerExtensionMixin:
                         and not self.use_mxfp8
                         and isinstance(x, torch.Tensor)
                         and x.dim() == 2
-                        and 1 <= x.shape[0] <= 16
+                        and 1 <= x.shape[0] <= 4
                         and x.dtype == torch.bfloat16
                         and x.device == layer.weight.device
                         and layer.weight.dtype == torch.float8_e4m3fn
@@ -2194,17 +2194,18 @@ class Qwen4ExpAttentionDecoderLayer(
                         self.o_proj.weight,
                         self.o_proj.weight_scale_inv,
                     )
-                rw_pair = qsa_sigmoid_out_proj_rowwise_supported(
-                    attn_output, gate, self.o_proj
-                )
-                if rw_pair is not None:
-                    w_nk, s_1d = rw_pair
-                    return rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144(
-                        attn_output,
-                        gate,
-                        w_nk,
-                        s_1d,
+                if envs.SGLANG_SM120_ROWWISE_FP8_FUSIONS.get():
+                    rw_pair = qsa_sigmoid_out_proj_rowwise_supported(
+                        attn_output, gate, self.o_proj
                     )
+                    if rw_pair is not None:
+                        w_nk, s_1d = rw_pair
+                        return rowwise_fp8_w8a16_gemv_sigmoid_mul_k6144(
+                            attn_output,
+                            gate,
+                            w_nk,
+                            s_1d,
+                        )
                 # The strided 3D gate view feeds the kernel directly, so the
                 # gate reshape copy disappears along with the sigmoid + mul.
                 attn_output = fused_sigmoid_mul(attn_output, gate, inplace=True)

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from sglang.srt.speculative.adaptive_spec_params import AdaptiveSpeculativeParams
+from sglang.srt.speculative.dl_policy import dl_hostw_steps, dl_stepup_steps
 
 if TYPE_CHECKING:
     from sglang.srt.layers.attention.base_attn_backend import AttentionBackend
@@ -185,8 +186,6 @@ class AdaptiveController:
 
     def init_states(self, cuda_graph_bs: list[int] | None = None) -> None:
         """Build and register runtime states for all candidate steps."""
-        from sglang.srt.speculative.dl_policy import dl_hostw_steps
-
         self.validate_candidates()
         self.params.set_cuda_graph_bs(cuda_graph_bs)
         hostw_steps = dl_hostw_steps()
@@ -242,8 +241,6 @@ class AdaptiveController:
         self.params.observe_confidence(confidences, batch_size)
 
     def activate_step_by_batch(self, batch_size: int) -> None:
-        from sglang.srt.speculative.dl_policy import dl_stepup_steps
-
         target = self.params.get_steps_for_batch(batch_size)
         selected_steps = target
         if batch_size == 1:

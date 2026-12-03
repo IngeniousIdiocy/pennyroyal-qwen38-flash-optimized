@@ -717,7 +717,7 @@ def rowwise_fp8_lm_head_logits(
             "SM120 online FP8 lm_head input width does not match its weight"
         )
     rows, columns = hidden_2d.shape[0], weight.shape[0]
-    if envs.SGLANG_SM120_ROWWISE_FP8_GEMV.get():
+    if rows <= 4 and envs.SGLANG_SM120_ROWWISE_FP8_GEMV.get():
         from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
             rowwise_fp8_w8a16_gemv,
             rowwise_fp8_w8a16_gemv_supported,

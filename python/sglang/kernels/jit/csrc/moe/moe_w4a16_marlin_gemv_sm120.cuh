@@ -11,6 +11,7 @@
 #include <cuda_fp16.h>
 #include <cuda_fp4.h>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 
 namespace sglang {
@@ -157,7 +158,7 @@ __device__ __forceinline__ uint2 sm120_ld_moe_u2(const void* p) {
   else return __ldg(reinterpret_cast<const uint2*>(p));
 }
 
-template <bool kUsePDL>
+template <bool kUsePDL, bool kEnableVT = false>
 __global__ __launch_bounds__(32) void moe_dedup_small_m_kernel(
     const int32_t* __restrict__ topk_ids,
     MoeGroupMeta* __restrict__ meta,
@@ -175,7 +176,9 @@ __global__ __launch_bounds__(32) void moe_dedup_small_m_kernel(
 
     for (uint32_t p = 0; p < total; ++p) {
       int32_t e = topk_ids[p];
-      if (e < 0) continue;
+      if constexpr (kEnableVT) {
+        if (e < 0) continue;
+      }
       uint32_t m = p / topk;
       uint32_t s = p - m * topk;
       int found = -1;
@@ -228,7 +231,7 @@ struct MoeW4A16W13Params {
 
 // W13+SiLU kernel with software-pipelined weight+scale prefetch (kPipeDepth = 1 or 2).
 // Supports kTileDiv in {4, 8} and kThreads in {160, 256, 320}.
-template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1>
+template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_silu_v3_kernel(
     const MoeW4A16W13Params __grid_constant__ params) {
   using namespace device;
@@ -260,18 +263,20 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_silu_v3_kernel(
   PDLWaitPrimary<kUsePDL>();
 
   const int32_t e = params.topk_ids[pair_idx];
-  if (e < 0) {
-    if (tid < kOutCols) {
-      const uint32_t lc = tid >> 3;
-      const uint32_t sub = tid & 7;
-      const uint32_t w_idx = sub >> 1;
-      const uint32_t half_off = (sub & 1) << 3;
-      const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
-      const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
-      params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+  if constexpr (kEnableVT) {
+    if (e < 0) {
+      if (tid < kOutCols) {
+        const uint32_t lc = tid >> 3;
+        const uint32_t sub = tid & 7;
+        const uint32_t w_idx = sub >> 1;
+        const uint32_t half_off = (sub & 1) << 3;
+        const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
+        const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
+        params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+      }
+      PDLTriggerSecondary<kUsePDL>();
+      return;
     }
-    PDLTriggerSecondary<kUsePDL>();
-    return;
   }
   const float gscale = decode_marlin_gscale(params.w13_gscale, e);
 
@@ -693,7 +698,8 @@ template <
     int kThreads,
     bool kFuseSharedGate,
     bool kUsePDL,
-    int kPipeDepth = 0>
+    int kPipeDepth = 0,
+    bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_reduce_v3_kernel(
     const MoeW4A16W2Params __grid_constant__ params) {
   using namespace device;
@@ -745,20 +751,34 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_reduce_v3_kernel(
     if (tid < kTopK) {
       const int32_t eid = params.topk_ids[static_cast<int64_t>(m) * kTopK + tid];
       const float tw = params.topk_weights[static_cast<int64_t>(m) * kTopK + tid];
-      if (eid >= 0 && tw != 0.0f) {
+      if constexpr (kEnableVT) {
+        if (eid >= 0 && tw != 0.0f) {
+          smem_eids[tid] = eid;
+          smem_scale[tid] = tw * decode_marlin_gscale(params.w2_gscale, eid);
+        } else {
+          smem_eids[tid] = -1;
+          smem_scale[tid] = 0.0f;
+        }
+      } else {
         smem_eids[tid] = eid;
         smem_scale[tid] = tw * decode_marlin_gscale(params.w2_gscale, eid);
-      } else {
-        smem_eids[tid] = -1;
-        smem_scale[tid] = 0.0f;
       }
     }
     __syncthreads();
 
     const int32_t e0 = smem_eids[0];
-    uint4 wv0{};
-    uint2 sv0{};
-    if (e0 >= 0) {
+    uint4 wv0;
+    uint2 sv0;
+    if constexpr (kEnableVT) {
+      wv0 = {};
+      sv0 = {};
+      if (e0 >= 0) {
+        wv0 = *(w2_u4 + e0 * exp_u4_stride + tile_u4_off +
+                static_cast<int64_t>(k_worker) * k_tile_u4_stride);
+        sv0 = *reinterpret_cast<const uint2*>(
+            s2_u8 + e0 * exp_s_stride + s_col_off + static_cast<int64_t>(k_worker) * params.N);
+      }
+    } else {
       wv0 = *(w2_u4 + e0 * exp_u4_stride + tile_u4_off +
               static_cast<int64_t>(k_worker) * k_tile_u4_stride);
       sv0 = *reinterpret_cast<const uint2*>(
@@ -803,7 +823,9 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_reduce_v3_kernel(
 #pragma unroll
     for (uint32_t slot = 0; slot < kTopK; ++slot) {
       const int32_t e = (slot == 0) ? e0 : smem_eids[slot];
-      if (e < 0) continue;
+      if constexpr (kEnableVT) {
+        if (e < 0) continue;
+      }
       const float sc = smem_scale[slot];
       const uint4* w_e = w2_u4 + e * exp_u4_stride + tile_u4_off;
       const uint8_t* s_e = s2_u8 + e * exp_s_stride + s_col_off;
@@ -847,20 +869,34 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_reduce_v3_kernel(
         s2_u8 + s_col_off + static_cast<int64_t>(k_worker) * params.N;
 
     const int32_t* topk_ids_m = params.topk_ids + static_cast<int64_t>(m) * kTopK;
-    const float* topk_w_m = params.topk_weights + static_cast<int64_t>(m) * kTopK;
-    const int32_t e0 = (topk_w_m[0] != 0.0f) ? topk_ids_m[0] : -1;
-    uint4 wv0{};
-    uint2 sv0{};
-    if (e0 >= 0) {
+    uint4 wv0;
+    uint2 sv0;
+    uint4 wv1;
+    uint2 sv1;
+    if constexpr (kEnableVT) {
+      const float* topk_w_m = params.topk_weights + static_cast<int64_t>(m) * kTopK;
+      const int32_t e0 = (topk_w_m[0] != 0.0f) ? topk_ids_m[0] : -1;
+      wv0 = {};
+      sv0 = {};
+      if (e0 >= 0) {
+        wv0 = __ldg(w2_kw + e0 * exp_u4_stride);
+        sv0 = __ldg(reinterpret_cast<const uint2*>(s2_kw + e0 * exp_s_stride));
+      }
+      wv1 = {};
+      sv1 = {};
+      if constexpr (kPipeDepth == 2) {
+        const int32_t e1 = (topk_w_m[1] != 0.0f) ? topk_ids_m[1] : -1;
+        if (e1 >= 0) {
+          wv1 = __ldg(w2_kw + e1 * exp_u4_stride);
+          sv1 = __ldg(reinterpret_cast<const uint2*>(s2_kw + e1 * exp_s_stride));
+        }
+      }
+    } else {
+      const int32_t e0 = topk_ids_m[0];
       wv0 = __ldg(w2_kw + e0 * exp_u4_stride);
       sv0 = __ldg(reinterpret_cast<const uint2*>(s2_kw + e0 * exp_s_stride));
-    }
-
-    uint4 wv1{};
-    uint2 sv1{};
-    if constexpr (kPipeDepth == 2) {
-      const int32_t e1 = (topk_w_m[1] != 0.0f) ? topk_ids_m[1] : -1;
-      if (e1 >= 0) {
+      if constexpr (kPipeDepth == 2) {
+        const int32_t e1 = topk_ids_m[1];
         wv1 = __ldg(w2_kw + e1 * exp_u4_stride);
         sv1 = __ldg(reinterpret_cast<const uint2*>(s2_kw + e1 * exp_s_stride));
       }
@@ -869,13 +905,18 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_reduce_v3_kernel(
     // Overlap initial expert DRAM fetches with smem_eids/scale, smem_h2 conversion, sg_dot, and 1 BAR.SYNC!
     if (tid < kTopK) {
       const int32_t eid = topk_ids_m[tid];
-      const float tw = topk_w_m[tid];
-      if (eid >= 0 && tw != 0.0f) {
+      const float tw = params.topk_weights[static_cast<int64_t>(m) * kTopK + tid];
+      if constexpr (kEnableVT) {
+        if (eid >= 0 && tw != 0.0f) {
+          smem_eids[tid] = eid;
+          smem_scale[tid] = tw * decode_marlin_gscale(params.w2_gscale, eid);
+        } else {
+          smem_eids[tid] = -1;
+          smem_scale[tid] = 0.0f;
+        }
+      } else {
         smem_eids[tid] = eid;
         smem_scale[tid] = tw * decode_marlin_gscale(params.w2_gscale, eid);
-      } else {
-        smem_eids[tid] = -1;
-        smem_scale[tid] = 0.0f;
       }
     }
 
@@ -917,17 +958,43 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_reduce_v3_kernel(
     unroll_steps<kTopK>([&](auto slot_c) {
       constexpr uint32_t slot = decltype(slot_c)::value;
 
-      uint4 wv_next{};
-      uint2 sv_next{};
-      if constexpr (slot + kPipeDepth < kTopK) {
-        const int32_t e_next = smem_eids[slot + kPipeDepth];
-        if (e_next >= 0) {
+      uint4 wv_next;
+      uint2 sv_next;
+      if constexpr (kEnableVT) {
+        wv_next = {};
+        sv_next = {};
+        if constexpr (slot + kPipeDepth < kTopK) {
+          const int32_t e_next = smem_eids[slot + kPipeDepth];
+          if (e_next >= 0) {
+            wv_next = __ldg(w2_kw + e_next * exp_u4_stride);
+            sv_next = __ldg(reinterpret_cast<const uint2*>(s2_kw + e_next * exp_s_stride));
+          }
+        }
+
+        if (smem_eids[slot] >= 0) {
+          const uint32_t h_off = (slot * kKTiles + k_worker) * 8 + row_pair_idx;
+          const __half2 x_08 = smem_h2[h_off];
+          const __half2 x_19 = smem_h2[h_off + 1];
+
+          float acc_slot[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+          marlin_fp4_word_mac_f16(wv0.x, decode_marlin_scale_f32(sv0.x & 0xFFu), decode_marlin_scale_f32((sv0.x >> 16) & 0xFFu), x_08, x_19, acc_slot[0], acc_slot[1]);
+          marlin_fp4_word_mac_f16(wv0.y, decode_marlin_scale_f32((sv0.x >> 8) & 0xFFu), decode_marlin_scale_f32(sv0.x >> 24), x_08, x_19, acc_slot[2], acc_slot[3]);
+          marlin_fp4_word_mac_f16(wv0.z, decode_marlin_scale_f32(sv0.y & 0xFFu), decode_marlin_scale_f32((sv0.y >> 16) & 0xFFu), x_08, x_19, acc_slot[4], acc_slot[5]);
+          marlin_fp4_word_mac_f16(wv0.w, decode_marlin_scale_f32((sv0.y >> 8) & 0xFFu), decode_marlin_scale_f32(sv0.y >> 24), x_08, x_19, acc_slot[6], acc_slot[7]);
+
+          const float sc = smem_scale[slot];
+#pragma unroll
+          for (int i = 0; i < 8; ++i) {
+            acc[i] = fmaf(acc_slot[i], sc, acc[i]);
+          }
+        }
+      } else {
+        if constexpr (slot + kPipeDepth < kTopK) {
+          const int32_t e_next = smem_eids[slot + kPipeDepth];
           wv_next = __ldg(w2_kw + e_next * exp_u4_stride);
           sv_next = __ldg(reinterpret_cast<const uint2*>(s2_kw + e_next * exp_s_stride));
         }
-      }
 
-      if (smem_eids[slot] >= 0) {
         const uint32_t h_off = (slot * kKTiles + k_worker) * 8 + row_pair_idx;
         const __half2 x_08 = smem_h2[h_off];
         const __half2 x_19 = smem_h2[h_off + 1];
@@ -1022,7 +1089,8 @@ template <
     int kExpSplits,
     int kTileDiv,
     int kThreads,
-    bool kFuseSharedGate>
+    bool kFuseSharedGate,
+    bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_splitk_kernel(
     const MoeW4A16W2SplitKParams __grid_constant__ params) {
   using namespace device;
@@ -1066,12 +1134,24 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_splitk_kernel(
   const uint8_t* __restrict__ s2_u8 = params.w2_scale;
 
   // Broadcast first expert id in this split and issue its DRAM fetch immediately!
-  const int32_t e0_raw = params.topk_ids[static_cast<int64_t>(m) * kTopK + slot_start];
-  const float tw0_raw = params.topk_weights[static_cast<int64_t>(m) * kTopK + slot_start];
-  const int32_t e0 = (e0_raw >= 0 && tw0_raw != 0.0f) ? e0_raw : -1;
-  uint4 wv{};
-  uint2 sv{};
-  if (e0 >= 0) {
+  uint4 wv;
+  uint2 sv;
+  if constexpr (kEnableVT) {
+    const int32_t e0_raw = params.topk_ids[static_cast<int64_t>(m) * kTopK + slot_start];
+    const float tw0_raw = params.topk_weights[static_cast<int64_t>(m) * kTopK + slot_start];
+    const int32_t e0 = (e0_raw >= 0 && tw0_raw != 0.0f) ? e0_raw : -1;
+    wv = {};
+    sv = {};
+    if (e0 >= 0) {
+      wv = __ldg(
+          w2_u4 + e0 * exp_u4_stride + tile_u4_off +
+          static_cast<int64_t>(k_worker) * k_tile_u4_stride);
+      sv = __ldg(reinterpret_cast<const uint2*>(
+          s2_u8 + e0 * exp_s_stride + s_col_off +
+          static_cast<int64_t>(k_worker) * params.N));
+    }
+  } else {
+    const int32_t e0 = params.topk_ids[static_cast<int64_t>(m) * kTopK + slot_start];
     wv = __ldg(
         w2_u4 + e0 * exp_u4_stride + tile_u4_off +
         static_cast<int64_t>(k_worker) * k_tile_u4_stride);
@@ -1089,12 +1169,17 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_splitk_kernel(
     const uint32_t slot = slot_start + tid;
     const int32_t eid = params.topk_ids[static_cast<int64_t>(m) * kTopK + slot];
     const float tw = params.topk_weights[static_cast<int64_t>(m) * kTopK + slot];
-    if (eid >= 0 && tw != 0.0f) {
+    if constexpr (kEnableVT) {
+      if (eid >= 0 && tw != 0.0f) {
+        smem_eids[tid] = eid;
+        smem_scale[tid] = tw * decode_marlin_gscale(params.w2_gscale, eid);
+      } else {
+        smem_eids[tid] = -1;
+        smem_scale[tid] = 0.0f;
+      }
+    } else {
       smem_eids[tid] = eid;
       smem_scale[tid] = tw * decode_marlin_gscale(params.w2_gscale, eid);
-    } else {
-      smem_eids[tid] = -1;
-      smem_scale[tid] = 0.0f;
     }
   }
 
@@ -1131,13 +1216,50 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_splitk_kernel(
     }
 
     // Software-pipeline: prefetch next step's (slot/kt) weight+scale BEFORE current MACs!
-    uint4 wv_next{};
-    uint2 sv_next{};
-    if constexpr (step + 1 < kTotalSteps) {
-      constexpr uint32_t ls_next = (step + 1) / kKIters;
-      constexpr uint32_t it_next = (step + 1) % kKIters;
-      const int32_t e_next = smem_eids[ls_next];
-      if (e_next >= 0) {
+    uint4 wv_next;
+    uint2 sv_next;
+    if constexpr (kEnableVT) {
+      wv_next = {};
+      sv_next = {};
+      if constexpr (step + 1 < kTotalSteps) {
+        constexpr uint32_t ls_next = (step + 1) / kKIters;
+        constexpr uint32_t it_next = (step + 1) % kKIters;
+        const int32_t e_next = smem_eids[ls_next];
+        if (e_next >= 0) {
+          const uint32_t kt_next = k_worker + it_next * kNumKW;
+          wv_next = __ldg(
+              w2_u4 + e_next * exp_u4_stride + tile_u4_off +
+              static_cast<int64_t>(kt_next) * k_tile_u4_stride);
+          sv_next = __ldg(reinterpret_cast<const uint2*>(
+              s2_u8 + e_next * exp_s_stride + s_col_off +
+              static_cast<int64_t>(kt_next) * params.N));
+        }
+      }
+
+      if (smem_eids[ls] >= 0) {
+        const uint32_t kt = k_worker + it * kNumKW;
+        const uint32_t h_off = (ls * kKTiles + kt) * 8 + row_pair_idx;
+        const __half2 x_08 = smem_h2[h_off];
+        const __half2 x_19 = smem_h2[h_off + 1];
+
+        marlin_fp4_word_mac_f16(wv.x, decode_marlin_scale_f32(sv.x & 0xFFu), decode_marlin_scale_f32((sv.x >> 16) & 0xFFu), x_08, x_19, acc_slot[0], acc_slot[1]);
+        marlin_fp4_word_mac_f16(wv.y, decode_marlin_scale_f32((sv.x >> 8) & 0xFFu), decode_marlin_scale_f32(sv.x >> 24), x_08, x_19, acc_slot[2], acc_slot[3]);
+        marlin_fp4_word_mac_f16(wv.z, decode_marlin_scale_f32(sv.y & 0xFFu), decode_marlin_scale_f32((sv.y >> 16) & 0xFFu), x_08, x_19, acc_slot[4], acc_slot[5]);
+        marlin_fp4_word_mac_f16(wv.w, decode_marlin_scale_f32((sv.y >> 8) & 0xFFu), decode_marlin_scale_f32(sv.y >> 24), x_08, x_19, acc_slot[6], acc_slot[7]);
+
+        if constexpr (it == kKIters - 1) {
+          const float sc = smem_scale[ls];
+#pragma unroll
+          for (int i = 0; i < 8; ++i) {
+            acc[i] = fmaf(acc_slot[i], sc, acc[i]);
+          }
+        }
+      }
+    } else {
+      if constexpr (step + 1 < kTotalSteps) {
+        constexpr uint32_t ls_next = (step + 1) / kKIters;
+        constexpr uint32_t it_next = (step + 1) % kKIters;
+        const int32_t e_next = smem_eids[ls_next];
         const uint32_t kt_next = k_worker + it_next * kNumKW;
         wv_next = __ldg(
             w2_u4 + e_next * exp_u4_stride + tile_u4_off +
@@ -1146,9 +1268,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_splitk_kernel(
             s2_u8 + e_next * exp_s_stride + s_col_off +
             static_cast<int64_t>(kt_next) * params.N));
       }
-    }
 
-    if (smem_eids[ls] >= 0) {
       const uint32_t kt = k_worker + it * kNumKW;
       const uint32_t h_off = (ls * kKTiles + kt) * 8 + row_pair_idx;
       const __half2 x_08 = smem_h2[h_off];
@@ -1276,7 +1396,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_splitk_kernel(
 // 2-Stage ZERO-ATOMIC FULL-PDL W2 kernels (modes 10, 11, 12).
 // Stage 1: computes partial sums per (m, split_id) and writes to L2-resident `partials`.
 // Grid: dim3((N >> 6) * 4, M * kExpSplits), Block: kThreads (160 or 320).
-template <int kK, int kTopK, int kExpSplits, int kThreads, bool kUsePDL>
+template <int kK, int kTopK, int kExpSplits, int kThreads, bool kUsePDL, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
     const MoeW4A16W2SplitKParams __grid_constant__ params) {
   using namespace device;
@@ -1322,29 +1442,49 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
   const int32_t* topk_ids_s = params.topk_ids + static_cast<int64_t>(m) * kTopK + slot_start;
   const float* topk_w_s = params.topk_weights + static_cast<int64_t>(m) * kTopK + slot_start;
 
-  const int32_t e0_raw = topk_ids_s[0];
-  const float tw0 = topk_w_s[0];
-  const int32_t e0 = (e0_raw >= 0 && tw0 != 0.0f) ? e0_raw : -1;
-  uint4 wv{};
-  uint2 sv{};
-  if (e0 >= 0) {
+  int32_t e0;
+  uint4 wv;
+  uint2 sv;
+  int32_t e1;
+  float sc0;
+  float sc1 = 0.0f;
+  if constexpr (kEnableVT) {
+    const int32_t e0_raw = topk_ids_s[0];
+    const float tw0 = topk_w_s[0];
+    e0 = (e0_raw >= 0 && tw0 != 0.0f) ? e0_raw : -1;
+    wv = {};
+    sv = {};
+    if (e0 >= 0) {
+      wv = __ldg(
+          w2_u4 + e0 * exp_u4_stride + tile_u4_off +
+          static_cast<int64_t>(k_worker) * k_tile_u4_stride);
+      sv = __ldg(reinterpret_cast<const uint2*>(
+          s2_u8 + e0 * exp_s_stride + s_col_off +
+          static_cast<int64_t>(k_worker) * params.N));
+    }
+    e1 = -1;
+    sc0 = (e0 >= 0) ? (tw0 * decode_marlin_gscale(params.w2_gscale, e0)) : 0.0f;
+    if constexpr (kSlotsPerSplit == 2) {
+      const int32_t e1_raw = topk_ids_s[1];
+      const float tw1 = topk_w_s[1];
+      if (e1_raw >= 0 && tw1 != 0.0f) {
+        e1 = e1_raw;
+        sc1 = tw1 * decode_marlin_gscale(params.w2_gscale, e1);
+      }
+    }
+  } else {
+    e0 = topk_ids_s[0];
     wv = __ldg(
         w2_u4 + e0 * exp_u4_stride + tile_u4_off +
         static_cast<int64_t>(k_worker) * k_tile_u4_stride);
     sv = __ldg(reinterpret_cast<const uint2*>(
         s2_u8 + e0 * exp_s_stride + s_col_off +
         static_cast<int64_t>(k_worker) * params.N));
-  }
-
-  int32_t e1 = -1;
-  float sc0 = (e0 >= 0) ? (tw0 * decode_marlin_gscale(params.w2_gscale, e0)) : 0.0f;
-  float sc1 = 0.0f;
-  if constexpr (kSlotsPerSplit == 2) {
-    const int32_t e1_raw = topk_ids_s[1];
-    const float tw1 = topk_w_s[1];
-    if (e1_raw >= 0 && tw1 != 0.0f) {
-      e1 = e1_raw;
-      sc1 = tw1 * decode_marlin_gscale(params.w2_gscale, e1);
+    e1 = e0;
+    sc0 = topk_w_s[0] * decode_marlin_gscale(params.w2_gscale, e0);
+    if constexpr (kSlotsPerSplit == 2) {
+      e1 = topk_ids_s[1];
+      sc1 = topk_w_s[1] * decode_marlin_gscale(params.w2_gscale, e1);
     }
   }
 
@@ -1374,7 +1514,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
 
   if constexpr (kSlotsPerSplit == 1) {
     // Single expert per CTA: accumulate unscaled FP32 across kKIters, apply sc0 once in epilogue!
-    if (e0 >= 0) {
+    auto run_single_exp = [&]() {
       unroll_steps<kKIters>([&](auto it_c) {
         constexpr uint32_t it = decltype(it_c)::value;
 
@@ -1405,13 +1545,29 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
           sv = sv_next;
         }
       });
+    };
+    if constexpr (kEnableVT) {
+      if (e0 >= 0) run_single_exp();
+    } else {
+      run_single_exp();
     }
   } else {
     // Two experts per CTA (kKIters == 1): prefetch e1 before e0's 4 MACs!
     static_assert(kSlotsPerSplit == 2 && kKIters == 1);
-    uint4 wv1{};
-    uint2 sv1{};
-    if (e1 >= 0) {
+    uint4 wv1;
+    uint2 sv1;
+    if constexpr (kEnableVT) {
+      wv1 = {};
+      sv1 = {};
+      if (e1 >= 0) {
+        wv1 = __ldg(
+            w2_u4 + e1 * exp_u4_stride + tile_u4_off +
+            static_cast<int64_t>(k_worker) * k_tile_u4_stride);
+        sv1 = __ldg(reinterpret_cast<const uint2*>(
+            s2_u8 + e1 * exp_s_stride + s_col_off +
+            static_cast<int64_t>(k_worker) * params.N));
+      }
+    } else {
       wv1 = __ldg(
           w2_u4 + e1 * exp_u4_stride + tile_u4_off +
           static_cast<int64_t>(k_worker) * k_tile_u4_stride);
@@ -1420,7 +1576,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
           static_cast<int64_t>(k_worker) * params.N));
     }
 
-    if (e0 >= 0) {
+    auto run_slot0 = [&]() {
       const uint32_t h_off = k_worker * 8 + row_pair_idx;
       const __half2 x_08 = smem_h2[h_off];
       const __half2 x_19 = smem_h2[h_off + 1];
@@ -1431,8 +1587,8 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
       marlin_fp4_word_mac_f16(wv.w, decode_marlin_scale_f32((sv.y >> 8) & 0xFFu), decode_marlin_scale_f32(sv.y >> 24), x_08, x_19, acc_slot[6], acc_slot[7]);
 #pragma unroll
       for (int i = 0; i < 8; ++i) acc[i] = fmaf(acc_slot[i], sc0, acc[i]);
-    }
-    if (e1 >= 0) {
+    };
+    auto run_slot1 = [&]() {
       const uint32_t h_off = (kKTiles + k_worker) * 8 + row_pair_idx;
       const __half2 x_08 = smem_h2[h_off];
       const __half2 x_19 = smem_h2[h_off + 1];
@@ -1443,6 +1599,13 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_part_kernel(
       marlin_fp4_word_mac_f16(wv1.w, decode_marlin_scale_f32((sv1.y >> 8) & 0xFFu), decode_marlin_scale_f32(sv1.y >> 24), x_08, x_19, acc_slot[6], acc_slot[7]);
 #pragma unroll
       for (int i = 0; i < 8; ++i) acc[i] = fmaf(acc_slot[i], sc1, acc[i]);
+    };
+    if constexpr (kEnableVT) {
+      if (e0 >= 0) run_slot0();
+      if (e1 >= 0) run_slot1();
+    } else {
+      run_slot0();
+      run_slot1();
     }
   }
 
@@ -1547,6 +1710,22 @@ struct MoeW4A16W13WithTopkParams {
   int32_t* __restrict__ topk_ids;               // [M, 10] OUTPUT
   float* __restrict__ topk_weights;             // [M, 10] OUTPUT
   __nv_bfloat16* __restrict__ inter_out;        // [M, 10, N_half] OUTPUT
+  uint32_t M;
+  uint32_t K;
+  uint32_t N_half;
+  uint32_t topk;
+  int32_t renormalize;
+};
+
+struct MoeW4A16W13WithTopkVtParams {
+  const __nv_bfloat16* __restrict__ x;          // [M, K]
+  const int32_t* __restrict__ w13;              // [E, K/16, N13*2]
+  const uint8_t* __restrict__ w13_scale;        // [E, K/16, N13]
+  const __nv_bfloat16* __restrict__ w13_gscale; // [E]
+  const float* __restrict__ logits_buf;         // [M, 512]
+  int32_t* __restrict__ topk_ids;               // [M, 10] OUTPUT
+  float* __restrict__ topk_weights;             // [M, 10] OUTPUT
+  __nv_bfloat16* __restrict__ inter_out;        // [M, 10, N_half] OUTPUT
   const int32_t* __restrict__ vt_lens;          // optional [bs] device int32 lengths (nullptr when VT off)
   uint32_t vt_rows_per_req;                     // M / bs when vt_lens != nullptr, else 0
   uint32_t M;
@@ -1556,14 +1735,18 @@ struct MoeW4A16W13WithTopkParams {
   int32_t renormalize;
 };
 
+template <bool kEnableVT>
+using MoeW4A16W13WithTopkParamsT =
+    std::conditional_t<kEnableVT, MoeW4A16W13WithTopkVtParams, MoeW4A16W13WithTopkParams>;
+
 // Fused 1-warp TopK-10 + W13+SiLU kernel (eliminates all 48 router_topk10 launches!).
 // Parallel prologue before the single existing __syncthreads():
 //   - Warp 0 (tid < 32): bit-exact 1-warp 0-barrier TopK-10 on logits_buf[m, 0..511].
 //     Writes smem_eid = top_i[slot]; CTA (subtile_global==0 && slot==0) writes topk_ids & topk_weights.
 //   - Warps 1..N-1 (tid >= 32): simultaneously load & convert params.x[m] into smem_x2.
-template <int kK, int kTileDiv, int kThreads, bool kUsePDL>
+template <int kK, int kTileDiv, int kThreads, bool kUsePDL, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_silu_with_topk_v3_kernel(
-    const MoeW4A16W13WithTopkParams __grid_constant__ params) {
+    const MoeW4A16W13WithTopkParamsT<kEnableVT> __grid_constant__ params) {
   using namespace device;
   static_assert(kTileDiv == 4 || kTileDiv == 8);
   static_assert(kThreads >= 64);
@@ -1593,25 +1776,27 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_silu_with_topk_v3_kern
   // PDL SAFETY: ACQBULK strictly ABOVE plain loads of logits_buf and x!
   PDLWaitPrimary<kUsePDL>();
 
-  if (params.vt_lens != nullptr) {
-    const uint32_t req = m / params.vt_rows_per_req;
-    const uint32_t pos = m - req * params.vt_rows_per_req;
-    if (static_cast<int32_t>(pos) > params.vt_lens[req]) {
-      if (subtile_global == 0 && slot == 0 && tid < 10) {
-        params.topk_ids[static_cast<int64_t>(m) * 10 + tid] = -1;
-        params.topk_weights[static_cast<int64_t>(m) * 10 + tid] = 0.0f;
+  if constexpr (kEnableVT) {
+    if (params.vt_lens != nullptr) {
+      const uint32_t req = m / params.vt_rows_per_req;
+      const uint32_t pos = m - req * params.vt_rows_per_req;
+      if (static_cast<int32_t>(pos) > params.vt_lens[req]) {
+        if (subtile_global == 0 && slot == 0 && tid < 10) {
+          params.topk_ids[static_cast<int64_t>(m) * 10 + tid] = -1;
+          params.topk_weights[static_cast<int64_t>(m) * 10 + tid] = 0.0f;
+        }
+        if (tid < kOutCols) {
+          const uint32_t lc = tid >> 3;
+          const uint32_t sub = tid & 7;
+          const uint32_t w_idx = sub >> 1;
+          const uint32_t half_off = (sub & 1) << 3;
+          const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
+          const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
+          params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+        }
+        PDLTriggerSecondary<kUsePDL>();
+        return;
       }
-      if (tid < kOutCols) {
-        const uint32_t lc = tid >> 3;
-        const uint32_t sub = tid & 7;
-        const uint32_t w_idx = sub >> 1;
-        const uint32_t half_off = (sub & 1) << 3;
-        const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
-        const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
-        params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
-      }
-      PDLTriggerSecondary<kUsePDL>();
-      return;
     }
   }
 
@@ -1856,7 +2041,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_silu_with_topk_v3_kern
 // pre-loop __syncthreads()! Each thread loads only its own 2x bfloat162 (8B)
 // per kt straight from L1/L2 (x is only 5KB total -> 100% L1 resident!).
 // ============================================================================
-template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1, bool kStream = true>
+template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1, bool kStream = true, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_nosmem_v9_kernel(
     const MoeW4A16W13Params __grid_constant__ params) {
   using namespace device;
@@ -1886,18 +2071,20 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_nosmem_v9_kernel(
   PDLWaitPrimary<kUsePDL>();
 
   const int32_t e = params.topk_ids[pair_idx];
-  if (e < 0) {
-    if (tid < kOutCols) {
-      const uint32_t lc = tid >> 3;
-      const uint32_t sub = tid & 7;
-      const uint32_t w_idx = sub >> 1;
-      const uint32_t half_off = (sub & 1) << 3;
-      const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
-      const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
-      params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+  if constexpr (kEnableVT) {
+    if (e < 0) {
+      if (tid < kOutCols) {
+        const uint32_t lc = tid >> 3;
+        const uint32_t sub = tid & 7;
+        const uint32_t w_idx = sub >> 1;
+        const uint32_t half_off = (sub & 1) << 3;
+        const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
+        const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
+        params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+      }
+      PDLTriggerSecondary<kUsePDL>();
+      return;
     }
-    PDLTriggerSecondary<kUsePDL>();
-    return;
   }
   const float gscale = decode_marlin_gscale(params.w13_gscale, e);
 
@@ -2034,9 +2221,9 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_nosmem_v9_kernel(
 // L2-hot logits_buf[m, 0..511] (avg 5.5 passes), broadcasts smem_eid, then
 // executes the exact zero-SMEM v9 streaming W13+SiLU body.
 // ============================================================================
-template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1, bool kStream = true, int kTriggerKt = -1>
+template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1, bool kStream = true, int kTriggerKt = -1, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_nosmem_v9_with_topk_kernel(
-    const MoeW4A16W13WithTopkParams __grid_constant__ params) {
+    const MoeW4A16W13WithTopkParamsT<kEnableVT> __grid_constant__ params) {
   using namespace device;
   static_assert(kTileDiv == 4 || kTileDiv == 8);
   static_assert(kPipeDepth == 1 || kPipeDepth == 2);
@@ -2064,25 +2251,27 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_nosmem_v9_with_topk_ke
 
   PDLWaitPrimary<kUsePDL>();
 
-  if (params.vt_lens != nullptr) {
-    const uint32_t req = m / params.vt_rows_per_req;
-    const uint32_t pos = m - req * params.vt_rows_per_req;
-    if (static_cast<int32_t>(pos) > params.vt_lens[req]) {
-      if (subtile_global == 0 && slot == 0 && tid < 10) {
-        params.topk_ids[static_cast<int64_t>(m) * 10 + tid] = -1;
-        params.topk_weights[static_cast<int64_t>(m) * 10 + tid] = 0.0f;
+  if constexpr (kEnableVT) {
+    if (params.vt_lens != nullptr) {
+      const uint32_t req = m / params.vt_rows_per_req;
+      const uint32_t pos = m - req * params.vt_rows_per_req;
+      if (static_cast<int32_t>(pos) > params.vt_lens[req]) {
+        if (subtile_global == 0 && slot == 0 && tid < 10) {
+          params.topk_ids[static_cast<int64_t>(m) * 10 + tid] = -1;
+          params.topk_weights[static_cast<int64_t>(m) * 10 + tid] = 0.0f;
+        }
+        if (tid < kOutCols) {
+          const uint32_t lc = tid >> 3;
+          const uint32_t sub = tid & 7;
+          const uint32_t w_idx = sub >> 1;
+          const uint32_t half_off = (sub & 1) << 3;
+          const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
+          const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
+          params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+        }
+        PDLTriggerSecondary<kUsePDL>();
+        return;
       }
-      if (tid < kOutCols) {
-        const uint32_t lc = tid >> 3;
-        const uint32_t sub = tid & 7;
-        const uint32_t w_idx = sub >> 1;
-        const uint32_t half_off = (sub & 1) << 3;
-        const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
-        const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
-        params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
-      }
-      PDLTriggerSecondary<kUsePDL>();
-      return;
     }
   }
 
@@ -2329,7 +2518,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_nosmem_v9_with_topk_ke
 // sm120_ld_stream_u4 (L1::no_allocate + L2::evict_first) -> zero HBM duplication
 // and zero L2 eviction! For cnt >= 3: uses L2-cached __ldg so pass 1+ hits L2.
 // ============================================================================
-template <int kK, int kTileDiv, int kThreads, bool kUsePDL>
+template <int kK, int kTileDiv, int kThreads, bool kUsePDL, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_dedup_nosmem_v15_kernel(
     const MoeW4A16W13Params __grid_constant__ params) {
   using namespace device;
@@ -2363,9 +2552,11 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_dedup_nosmem_v15_kerne
   }
 
   const int32_t e = params.meta->unique_eids[u];
-  if (e < 0) {
-    PDLTriggerSecondary<kUsePDL>();
-    return;
+  if constexpr (kEnableVT) {
+    if (e < 0) {
+      PDLTriggerSecondary<kUsePDL>();
+      return;
+    }
   }
   const uint32_t cnt = params.meta->unique_counts[u];
   const float gscale = decode_marlin_gscale(params.w13_gscale, e);
@@ -2667,7 +2858,8 @@ template <
     bool kUsePDL,
     int kPipeDepth,
     bool kStream = true,
-    bool kSwapXY = false>
+    bool kSwapXY = false,
+    bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_nosmem_v9_kernel(
     const MoeW4A16W2Params __grid_constant__ params) {
   using namespace device;
@@ -2730,84 +2922,144 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_nosmem_v9_kernel(
   const float* topk_w_m = params.topk_weights + static_cast<int64_t>(m) * kTopK;
   int32_t eids[kTopK];
   float scales[kTopK];
-  bool any_active = false;
-#pragma unroll
-  for (uint32_t s = 0; s < kTopK; ++s) {
-    const int32_t eid = topk_ids_m[s];
-    const float tw = topk_w_m[s];
-    if (eid >= 0 && tw != 0.0f) {
-      eids[s] = eid;
-      scales[s] = tw * decode_marlin_gscale(params.w2_gscale, eid);
-      any_active = true;
-    } else {
-      eids[s] = -1;
-      scales[s] = 0.0f;
-    }
-  }
+  float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 
-  __shared__ float smem_out[kNumKW][kOutCols];
-  __shared__ float smem_sg[kWarps];
-
-  if (!any_active) {
-    PDLTriggerSecondary<kUsePDL>();
-    if constexpr (kFuseSharedGate) {
-      float w_sg = warp::reduce_sum(sg_dot);
-      if ((tid & 31) == 0) smem_sg[tid >> 5] = w_sg;
-      __syncthreads();
-    }
-    if (tid < kOutCols) {
-      const uint32_t lc = tid >> 3;
-      const uint32_t sub = tid & 7;
-      const uint32_t w_idx = sub >> 1;
-      const uint32_t half_off = (sub & 1) << 3;
-      const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
-      const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
-      float sum = 0.0f;
-      if constexpr (kFuseSharedGate) {
-        float g_logit = 0.0f;
+  if constexpr (kEnableVT) {
+    bool any_active = false;
 #pragma unroll
-        for (uint32_t w = 0; w < kWarps; ++w) g_logit += smem_sg[w];
-        const float gate = 1.0f / (1.0f + __expf(-g_logit));
-        const float sh = __bfloat162float(params.shared_out[static_cast<int64_t>(m) * params.N + col]);
-        sum = gate * sh;
+    for (uint32_t s = 0; s < kTopK; ++s) {
+      const int32_t eid = topk_ids_m[s];
+      const float tw = topk_w_m[s];
+      if (eid >= 0 && tw != 0.0f) {
+        eids[s] = eid;
+        scales[s] = tw * decode_marlin_gscale(params.w2_gscale, eid);
+        any_active = true;
+      } else {
+        eids[s] = -1;
+        scales[s] = 0.0f;
       }
-      params.out[static_cast<int64_t>(m) * params.N + col] = __float2bfloat16(sum);
     }
-    return;
-  }
 
-  // Kick off initial expert weight+scale DRAM prefetches IMMEDIATELY (no SMEM copy wait!)
-  uint4 wv_ring[kPipeDepth] = {};
-  uint2 sv_ring[kPipeDepth] = {};
+    if (!any_active) {
+      __shared__ float smem_sg_vt[kWarps];
+      PDLTriggerSecondary<kUsePDL>();
+      if constexpr (kFuseSharedGate) {
+        float w_sg = warp::reduce_sum(sg_dot);
+        if ((tid & 31) == 0) smem_sg_vt[tid >> 5] = w_sg;
+        __syncthreads();
+      }
+      if (tid < kOutCols) {
+        const uint32_t lc = tid >> 3;
+        const uint32_t sub = tid & 7;
+        const uint32_t w_idx = sub >> 1;
+        const uint32_t half_off = (sub & 1) << 3;
+        const uint32_t tc_c = (kTileDiv == 8) ? sub_idx : (sub_idx * 2 + lc);
+        const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
+        float sum = 0.0f;
+        if constexpr (kFuseSharedGate) {
+          float g_logit = 0.0f;
 #pragma unroll
-  for (int p = 0; p < kPipeDepth; ++p) {
-    if (eids[p] >= 0) {
+          for (uint32_t w = 0; w < kWarps; ++w) g_logit += smem_sg_vt[w];
+          const float gate = 1.0f / (1.0f + __expf(-g_logit));
+          const float sh = __bfloat162float(params.shared_out[static_cast<int64_t>(m) * params.N + col]);
+          sum = gate * sh;
+        }
+        params.out[static_cast<int64_t>(m) * params.N + col] = __float2bfloat16(sum);
+      }
+      return;
+    }
+
+    // Kick off initial expert weight+scale DRAM prefetches IMMEDIATELY (no SMEM copy wait!)
+    uint4 wv_ring[kPipeDepth] = {};
+    uint2 sv_ring[kPipeDepth] = {};
+#pragma unroll
+    for (int p = 0; p < kPipeDepth; ++p) {
+      if (eids[p] >= 0) {
+        wv_ring[p] = sm120_ld_moe_u4<kStream>(w2_kw + eids[p] * exp_u4_stride);
+        sv_ring[p] = sm120_ld_moe_u2<kStream>(s2_kw + eids[p] * exp_s_stride);
+      }
+    }
+
+    const __nv_bfloat16* inter_base =
+        params.inter + static_cast<int64_t>(m) * kTopK * kK + k_worker * 16 + rp * 2;
+
+    unroll_steps<kTopK>([&](auto slot_c) {
+      constexpr uint32_t slot = decltype(slot_c)::value;
+      if constexpr (slot == 5) { PDLTriggerSecondary<kUsePDL>(); }
+      uint4 wv_next{};
+      uint2 sv_next{};
+      if constexpr (slot + kPipeDepth < kTopK) {
+        const int32_t e_next = eids[slot + kPipeDepth];
+        if (e_next >= 0) {
+          wv_next = sm120_ld_moe_u4<kStream>(w2_kw + e_next * exp_u4_stride);
+          sv_next = sm120_ld_moe_u2<kStream>(s2_kw + e_next * exp_s_stride);
+        }
+      }
+
+      constexpr uint32_t cur = slot % kPipeDepth;
+      if (eids[slot] >= 0) {
+        const __nv_bfloat16* h_ptr = inter_base + slot * kK;
+        const __nv_bfloat162 hlo = *reinterpret_cast<const __nv_bfloat162*>(h_ptr);
+        const __nv_bfloat162 hhi = *reinterpret_cast<const __nv_bfloat162*>(h_ptr + 8);
+        const float2 fl = __bfloat1622float2(hlo);
+        const float2 fh = __bfloat1622float2(hhi);
+        const __half2 x_08 = __floats2half2_rn(fl.x, fh.x);
+        const __half2 x_19 = __floats2half2_rn(fl.y, fh.y);
+
+        const uint4 wvc = wv_ring[cur];
+        const uint2 svc = sv_ring[cur];
+
+        float acc_slot[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+        marlin_fp4_word_mac_f16(wvc.x, decode_marlin_scale_f32(svc.x & 0xFFu), decode_marlin_scale_f32((svc.x >> 16) & 0xFFu), x_08, x_19, acc_slot[0], acc_slot[1]);
+        marlin_fp4_word_mac_f16(wvc.y, decode_marlin_scale_f32((svc.x >> 8) & 0xFFu), decode_marlin_scale_f32(svc.x >> 24), x_08, x_19, acc_slot[2], acc_slot[3]);
+        marlin_fp4_word_mac_f16(wvc.z, decode_marlin_scale_f32(svc.y & 0xFFu), decode_marlin_scale_f32((svc.y >> 16) & 0xFFu), x_08, x_19, acc_slot[4], acc_slot[5]);
+        marlin_fp4_word_mac_f16(wvc.w, decode_marlin_scale_f32((svc.y >> 8) & 0xFFu), decode_marlin_scale_f32(svc.y >> 24), x_08, x_19, acc_slot[6], acc_slot[7]);
+
+        const float sc = scales[slot];
+#pragma unroll
+        for (int i = 0; i < 8; ++i) {
+          acc[i] = fmaf(acc_slot[i], sc, acc[i]);
+        }
+      }
+
+      if constexpr (slot + kPipeDepth < kTopK) {
+        wv_ring[cur] = wv_next;
+        sv_ring[cur] = sv_next;
+      }
+    });
+  } else {
+#pragma unroll
+    for (uint32_t s = 0; s < kTopK; ++s) {
+      const int32_t eid = topk_ids_m[s];
+      eids[s] = eid;
+      scales[s] = topk_w_m[s] * decode_marlin_gscale(params.w2_gscale, eid);
+    }
+
+    // Kick off initial expert weight+scale DRAM prefetches IMMEDIATELY (no SMEM copy wait!)
+    uint4 wv_ring[kPipeDepth];
+    uint2 sv_ring[kPipeDepth];
+#pragma unroll
+    for (int p = 0; p < kPipeDepth; ++p) {
       wv_ring[p] = sm120_ld_moe_u4<kStream>(w2_kw + eids[p] * exp_u4_stride);
       sv_ring[p] = sm120_ld_moe_u2<kStream>(s2_kw + eids[p] * exp_s_stride);
     }
-  }
 
-  // shared_gate dot moved before PDLWaitPrimary (x & shared_gate_w ready before router!)
+    // shared_gate dot moved before PDLWaitPrimary (x & shared_gate_w ready before router!)
 
-  const __nv_bfloat16* inter_base =
-      params.inter + static_cast<int64_t>(m) * kTopK * kK + k_worker * 16 + rp * 2;
-  float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    const __nv_bfloat16* inter_base =
+        params.inter + static_cast<int64_t>(m) * kTopK * kK + k_worker * 16 + rp * 2;
 
-  unroll_steps<kTopK>([&](auto slot_c) {
-    constexpr uint32_t slot = decltype(slot_c)::value;
-    if constexpr (slot == 5) { PDLTriggerSecondary<kUsePDL>(); }
-    uint4 wv_next{};
-    uint2 sv_next{};
-    if constexpr (slot + kPipeDepth < kTopK) {
-      const int32_t e_next = eids[slot + kPipeDepth];
-      if (e_next >= 0) {
+    unroll_steps<kTopK>([&](auto slot_c) {
+      constexpr uint32_t slot = decltype(slot_c)::value;
+      if constexpr (slot == 5) { PDLTriggerSecondary<kUsePDL>(); }
+      uint4 wv_next;
+      uint2 sv_next;
+      if constexpr (slot + kPipeDepth < kTopK) {
+        const int32_t e_next = eids[slot + kPipeDepth];
         wv_next = sm120_ld_moe_u4<kStream>(w2_kw + e_next * exp_u4_stride);
         sv_next = sm120_ld_moe_u2<kStream>(s2_kw + e_next * exp_s_stride);
       }
-    }
 
-    constexpr uint32_t cur = slot % kPipeDepth;
-    if (eids[slot] >= 0) {
       const __nv_bfloat16* h_ptr = inter_base + slot * kK;
       const __nv_bfloat162 hlo = *reinterpret_cast<const __nv_bfloat162*>(h_ptr);
       const __nv_bfloat162 hhi = *reinterpret_cast<const __nv_bfloat162*>(h_ptr + 8);
@@ -2816,6 +3068,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_nosmem_v9_kernel(
       const __half2 x_08 = __floats2half2_rn(fl.x, fh.x);
       const __half2 x_19 = __floats2half2_rn(fl.y, fh.y);
 
+      constexpr uint32_t cur = slot % kPipeDepth;
       const uint4 wvc = wv_ring[cur];
       const uint2 svc = sv_ring[cur];
 
@@ -2830,13 +3083,13 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_nosmem_v9_kernel(
       for (int i = 0; i < 8; ++i) {
         acc[i] = fmaf(acc_slot[i], sc, acc[i]);
       }
-    }
 
-    if constexpr (slot + kPipeDepth < kTopK) {
-      wv_ring[cur] = wv_next;
-      sv_ring[cur] = sv_next;
-    }
-  });
+      if constexpr (slot + kPipeDepth < kTopK) {
+        wv_ring[cur] = wv_next;
+        sv_ring[cur] = sv_next;
+      }
+    });
+  }
 
 #pragma unroll
   for (int i = 0; i < 8; ++i) {
@@ -2844,6 +3097,8 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_nosmem_v9_kernel(
     acc[i] += __shfl_xor_sync(0xffffffffu, acc[i], 2);
   }
 
+  __shared__ float smem_out[kNumKW][kOutCols];
+  __shared__ float smem_sg[kWarps];
   if ((local_th & 3) == 0) {
     const uint32_t col_base = local_col * 8;
 #pragma unroll
@@ -2887,7 +3142,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_nosmem_v9_kernel(
 // V10 Persistent zero-SMEM dynamic work-stealing W13+SiLU kernel (M=1, modes 9/10):
 // Launches exactly 188 (1/SM) or 376 (2/SM) CTAs -> ZERO 24-CTA 3rd-wave tail!
 // Uses meta[0..7] as {work_idx, done_ctas} (self-reset by last exiting CTA via atom.acq_rel).
-template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1>
+template <int kK, int kTileDiv, int kThreads, bool kUsePDL, int kPipeDepth = 1, bool kEnableVT = false>
 __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_persistent_v10_kernel(
     const MoeW4A16W13Params __grid_constant__ params) {
   using namespace device;
@@ -2941,18 +3196,20 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w13_persistent_v10_kernel(
     const uint32_t rp = th_id & 3;
 
     const int32_t e = params.topk_ids[pair_idx];
-    if (e < 0) {
-      if (tid < kOutCols) {
-        const uint32_t lc = tid >> 3;
-        const uint32_t sub = tid & 7;
-        const uint32_t w_idx = sub >> 1;
-        const uint32_t half_off = (sub & 1) << 3;
-        const uint32_t tc_c = sub_idx * 2 + lc;
-        const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
-        params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+    if constexpr (kEnableVT) {
+      if (e < 0) {
+        if (tid < kOutCols) {
+          const uint32_t lc = tid >> 3;
+          const uint32_t sub = tid & 7;
+          const uint32_t w_idx = sub >> 1;
+          const uint32_t half_off = (sub & 1) << 3;
+          const uint32_t tc_c = sub_idx * 2 + lc;
+          const uint32_t col = n_tile * 64 + w_idx * 16 + half_off + tc_c;
+          params.inter_out[static_cast<int64_t>(pair_idx) * params.N_half + col] = __float2bfloat16(0.0f);
+        }
+        __syncthreads();
+        continue;
       }
-      __syncthreads();
-      continue;
     }
     const float gscale = decode_marlin_gscale(params.w13_gscale, e);
 
@@ -3285,7 +3542,7 @@ __global__ __launch_bounds__(kThreads) void moe_w4a16_w2_grouped_v12_kernel(
   PDLTriggerSecondary<kUsePDL>();
 }
 
-template <bool kUsePDL>
+template <bool kUsePDL, bool kEnableVT = false>
 struct MoeW4A16MarlinGemvKernel {
 
   static void run_w13_silu_with_topk(
@@ -3309,7 +3566,6 @@ struct MoeW4A16MarlinGemvKernel {
     auto N13_ = SymbolicSize{"N13"};
     auto TopK_ = SymbolicSize{"TopK"};
     auto Nh_ = SymbolicSize{"Nh"};
-    auto VtBs_ = SymbolicSize{"VtBs"};
     auto device = SymbolicDevice{};
     device.set_options<kDLCUDA>();
 
@@ -3321,66 +3577,90 @@ struct MoeW4A16MarlinGemvKernel {
     TensorMatcher({M_, TopK_}).with_dtype<int32_t>().with_device(device).verify(topk_ids);
     TensorMatcher({M_, TopK_}).with_dtype<fp32_t>().with_device(device).verify(topk_weights);
     TensorMatcher({M_, TopK_, Nh_}).with_dtype<bf16_t>().with_device(device).verify(inter_out);
-    TensorMatcher({VtBs_}).with_dtype<int32_t>().with_device(device).verify(vt_lens);
 
     const uint32_t M = static_cast<uint32_t>(M_.unwrap());
     const uint32_t K = static_cast<uint32_t>(K_.unwrap());
     const uint32_t N_half = static_cast<uint32_t>(Nh_.unwrap());
     const uint32_t topk = static_cast<uint32_t>(TopK_.unwrap());
-    const uint32_t vt_bs = static_cast<uint32_t>(VtBs_.unwrap());
     RuntimeCheck(K == 2560 && topk == 10, "moe_w4a16_w13_silu_with_topk specialized for K=2560, topk=10");
     RuntimeCheck(N_half % 64 == 0, "N_half must be multiple of 64");
-    const int32_t* vt_lens_ptr = nullptr;
-    uint32_t vt_rows_per_req = 0;
-    if (vt_bs > 0) {
-      RuntimeCheck(M % vt_bs == 0, "vt_lens batch size must divide M");
-      vt_lens_ptr = static_cast<const int32_t*>(vt_lens.data_ptr());
-      vt_rows_per_req = M / vt_bs;
-    }
-
-    const MoeW4A16W13WithTopkParams params{
-        .x = static_cast<const __nv_bfloat16*>(x.data_ptr()),
-        .w13 = static_cast<const int32_t*>(w13.data_ptr()),
-        .w13_scale = static_cast<const uint8_t*>(w13_scale.data_ptr()),
-        .w13_gscale = static_cast<const __nv_bfloat16*>(w13_gscale.data_ptr()),
-        .logits_buf = static_cast<const float*>(logits_buf.data_ptr()),
-        .topk_ids = static_cast<int32_t*>(topk_ids.data_ptr()),
-        .topk_weights = static_cast<float*>(topk_weights.data_ptr()),
-        .inter_out = static_cast<__nv_bfloat16*>(inter_out.data_ptr()),
-        .vt_lens = vt_lens_ptr,
-        .vt_rows_per_req = vt_rows_per_req,
-        .M = M,
-        .K = K,
-        .N_half = N_half,
-        .topk = topk,
-        .renormalize = static_cast<int32_t>(renormalize),
-    };
 
     const auto dev = device.unwrap();
-    if (mode == 6) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, true>, params);
-    } else if (mode == 7) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 2, true>, params);
-    } else if (mode == 22) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, -1>, params);
-    } else if (mode == 23) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, 5>, params);
-    } else if (mode == 24) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, 6>, params);
-    } else if (mode == 25) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, 4>, params);
-    } else if (mode == 1) {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 256, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_with_topk_v3_kernel<2560, 4, 256, kUsePDL>, params);
+    auto launch_with_params = [&](const auto& params) {
+      if (mode == 6) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, true, -1, kEnableVT>, params);
+      } else if (mode == 7) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 2, true, -1, kEnableVT>, params);
+      } else if (mode == 22) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, -1, kEnableVT>, params);
+      } else if (mode == 23) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, 5, kEnableVT>, params);
+      } else if (mode == 24) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, 6, kEnableVT>, params);
+      } else if (mode == 25) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_nosmem_v9_with_topk_kernel<2560, 4, 160, kUsePDL, 1, false, 4, kEnableVT>, params);
+      } else if (mode == 1) {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 256, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_silu_with_topk_v3_kernel<2560, 4, 256, kUsePDL, kEnableVT>, params);
+      } else {
+        LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
+            moe_w4a16_w13_silu_with_topk_v3_kernel<2560, 4, 160, kUsePDL, kEnableVT>, params);
+      }
+    };
+
+    if constexpr (kEnableVT) {
+      auto VtBs_ = SymbolicSize{"VtBs"};
+      TensorMatcher({VtBs_}).with_dtype<int32_t>().with_device(device).verify(vt_lens);
+      const uint32_t vt_bs = static_cast<uint32_t>(VtBs_.unwrap());
+      const int32_t* vt_lens_ptr = nullptr;
+      uint32_t vt_rows_per_req = 0;
+      if (vt_bs > 0) {
+        RuntimeCheck(M % vt_bs == 0, "vt_lens batch size must divide M");
+        vt_lens_ptr = static_cast<const int32_t*>(vt_lens.data_ptr());
+        vt_rows_per_req = M / vt_bs;
+      }
+      const MoeW4A16W13WithTopkVtParams params{
+          .x = static_cast<const __nv_bfloat16*>(x.data_ptr()),
+          .w13 = static_cast<const int32_t*>(w13.data_ptr()),
+          .w13_scale = static_cast<const uint8_t*>(w13_scale.data_ptr()),
+          .w13_gscale = static_cast<const __nv_bfloat16*>(w13_gscale.data_ptr()),
+          .logits_buf = static_cast<const float*>(logits_buf.data_ptr()),
+          .topk_ids = static_cast<int32_t*>(topk_ids.data_ptr()),
+          .topk_weights = static_cast<float*>(topk_weights.data_ptr()),
+          .inter_out = static_cast<__nv_bfloat16*>(inter_out.data_ptr()),
+          .vt_lens = vt_lens_ptr,
+          .vt_rows_per_req = vt_rows_per_req,
+          .M = M,
+          .K = K,
+          .N_half = N_half,
+          .topk = topk,
+          .renormalize = static_cast<int32_t>(renormalize),
+      };
+      launch_with_params(params);
     } else {
-      LaunchKernel(dim3((N_half >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_with_topk_v3_kernel<2560, 4, 160, kUsePDL>, params);
+      (void)vt_lens;
+      const MoeW4A16W13WithTopkParams params{
+          .x = static_cast<const __nv_bfloat16*>(x.data_ptr()),
+          .w13 = static_cast<const int32_t*>(w13.data_ptr()),
+          .w13_scale = static_cast<const uint8_t*>(w13_scale.data_ptr()),
+          .w13_gscale = static_cast<const __nv_bfloat16*>(w13_gscale.data_ptr()),
+          .logits_buf = static_cast<const float*>(logits_buf.data_ptr()),
+          .topk_ids = static_cast<int32_t*>(topk_ids.data_ptr()),
+          .topk_weights = static_cast<float*>(topk_weights.data_ptr()),
+          .inter_out = static_cast<__nv_bfloat16*>(inter_out.data_ptr()),
+          .M = M,
+          .K = K,
+          .N_half = N_half,
+          .topk = topk,
+          .renormalize = static_cast<int32_t>(renormalize),
+      };
+      launch_with_params(params);
     }
   }
 
@@ -3438,60 +3718,60 @@ struct MoeW4A16MarlinGemvKernel {
     if (mode == 9 && M == 1) {
       // V10 Persistent 376 CTAs (2/SM on 188 SMs) x 160t dynamic zero-SMEM!
       LaunchKernel(dim3(376), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_persistent_v10_kernel<2560, 4, 160, kUsePDL, 1>, params);
+          moe_w4a16_w13_persistent_v10_kernel<2560, 4, 160, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 10 && M == 1) {
       // V10 Persistent 188 CTAs (1/SM on 188 SMs) x 320t dynamic zero-SMEM!
       LaunchKernel(dim3(188), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_persistent_v10_kernel<2560, 4, 320, kUsePDL, 1>, params);
+          moe_w4a16_w13_persistent_v10_kernel<2560, 4, 320, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 11 && M == 1) {
       // V10 Persistent 188 CTAs (1/SM on 188 SMs) x 160t dynamic zero-SMEM!
       LaunchKernel(dim3(188), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_persistent_v10_kernel<2560, 4, 160, kUsePDL, 1>, params);
+          moe_w4a16_w13_persistent_v10_kernel<2560, 4, 160, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 6) {
       // V9 zero-SMEM div=4, 160 threads, 1-deep prefetch
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_kernel<2560, 4, 160, kUsePDL, 1>, params);
+          moe_w4a16_w13_nosmem_v9_kernel<2560, 4, 160, kUsePDL, 1, true, kEnableVT>, params);
     } else if (mode == 7) {
       // V9 zero-SMEM div=4, 160 threads, 2-deep prefetch
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_kernel<2560, 4, 160, kUsePDL, 2>, params);
+          moe_w4a16_w13_nosmem_v9_kernel<2560, 4, 160, kUsePDL, 2, true, kEnableVT>, params);
     } else if (mode == 8) {
       // V9 zero-SMEM div=8 (800 CTAs), 160 threads, 1-deep prefetch
       LaunchKernel(dim3((N_half >> 6) * 8, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_kernel<2560, 8, 160, kUsePDL, 1>, params);
+          moe_w4a16_w13_nosmem_v9_kernel<2560, 8, 160, kUsePDL, 1, true, kEnableVT>, params);
     } else if (mode == 5) {
       // div=4, 160 threads, 2-deep kt+1/kt+2 prefetch (8 iters)
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_v3_kernel<2560, 4, 160, kUsePDL, 2>, params);
+          moe_w4a16_w13_silu_v3_kernel<2560, 4, 160, kUsePDL, 2, kEnableVT>, params);
     } else if (mode == 20 && M > 1 && M <= 8 && M * topk <= 80) {
       LaunchKernel(dim3(1), 32, dev).enable_pdl(kUsePDL)(
-          moe_dedup_small_m_kernel<kUsePDL>, params.topk_ids, meta_ptr, M, topk);
+          moe_dedup_small_m_kernel<kUsePDL, kEnableVT>, params.topk_ids, meta_ptr, M, topk);
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_dedup_nosmem_v15_kernel<2560, 4, 160, kUsePDL>, params);
+          moe_w4a16_w13_dedup_nosmem_v15_kernel<2560, 4, 160, kUsePDL, kEnableVT>, params);
     } else if (mode == 22) {
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_nosmem_v9_kernel<2560, 4, 160, kUsePDL, 1, false>, params);
+          moe_w4a16_w13_nosmem_v9_kernel<2560, 4, 160, kUsePDL, 1, false, kEnableVT>, params);
     } else if (mode == 4 && M > 1 && M <= 4 && M * topk <= 40) {
       LaunchKernel(dim3(1), 32, dev).enable_pdl(kUsePDL)(
-          moe_dedup_small_m_kernel<kUsePDL>, params.topk_ids, meta_ptr, M, topk);
+          moe_dedup_small_m_kernel<kUsePDL, kEnableVT>, params.topk_ids, meta_ptr, M, topk);
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w13_silu_grouped_kernel<2560, kUsePDL>, params);
     } else if (mode == 3) {
       // div=4 (40*M*topk CTAs), 320 threads (40 k_workers -> 4 iters, 10 warps/CTA)
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_v3_kernel<2560, 4, 320, kUsePDL, 1>, params);
+          moe_w4a16_w13_silu_v3_kernel<2560, 4, 320, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 2) {
       // div=8 (80*M*topk CTAs), 160 threads (40 k_workers -> 4 iters, 5 warps/CTA)
       LaunchKernel(dim3((N_half >> 6) * 8, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_v3_kernel<2560, 8, 160, kUsePDL, 1>, params);
+          moe_w4a16_w13_silu_v3_kernel<2560, 8, 160, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 1) {
       // div=4, 256 threads (32 k_workers -> 5 iters)
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 256, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_v3_kernel<2560, 4, 256, kUsePDL, 1>, params);
+          moe_w4a16_w13_silu_v3_kernel<2560, 4, 256, kUsePDL, 1, kEnableVT>, params);
     } else {
       // div=4, 160 threads (20 k_workers -> 8 iters, 1-deep prefetch)
       LaunchKernel(dim3((N_half >> 6) * 4, M * topk), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w13_silu_v3_kernel<2560, 4, 160, kUsePDL, 1>, params);
+          moe_w4a16_w13_silu_v3_kernel<2560, 4, 160, kUsePDL, 1, kEnableVT>, params);
     }
   }
 
@@ -3548,69 +3828,69 @@ struct MoeW4A16MarlinGemvKernel {
     const auto dev = device.unwrap();
     if (mode == 21) {
       LaunchKernel(dim3(M, (N >> 6) * 4), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 2, false, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 2, false, true, kEnableVT>, params);
     } else if (mode == 23) {
       LaunchKernel(dim3(M, (N >> 6) * 8), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 1, false, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 1, false, true, kEnableVT>, params);
     } else if (mode == 14) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 1>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 1, true, false, kEnableVT>, params);
     } else if (mode == 15) {
       if (M == 1) {
         LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 2, true>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 2, true, false, kEnableVT>, params);
       } else {
         LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 2, false>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 2, false, false, kEnableVT>, params);
       }
     } else if (mode == 24) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 4, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 4, true, false, kEnableVT>, params);
     } else if (mode == 25) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 5, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 5, true, false, kEnableVT>, params);
     } else if (mode == 26) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 10, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, false, kUsePDL, 10, true, false, kEnableVT>, params);
     } else if (mode == 16) {
       if (M == 1) {
         LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 1, true>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 1, true, false, kEnableVT>, params);
       } else {
         LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 1, false>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 1, false, false, kEnableVT>, params);
       }
     } else if (mode == 17) {
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 2>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, false, kUsePDL, 2, true, false, kEnableVT>, params);
     } else if (mode == 6) {
       // div=4 (160 CTAs), 320 threads, 1-deep expert prefetch, FULL PDL
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, false, kUsePDL, 1>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, false, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 7) {
       // div=4 (160 CTAs), 320 threads, 2-deep expert prefetch, FULL PDL
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, false, kUsePDL, 2>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, false, kUsePDL, 2, kEnableVT>, params);
     } else if (mode == 8) {
       // div=8 (320 CTAs, all 188 SMs!), 160 threads (kKIters=1), 1-deep expert prefetch, FULL PDL
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, false, kUsePDL, 1>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, false, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 9) {
       // div=8 (320 CTAs, all 188 SMs!), 160 threads (kKIters=1), 2-deep expert prefetch, FULL PDL
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, false, kUsePDL, 2>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, false, kUsePDL, 2, kEnableVT>, params);
     } else if (mode == 1) {
       // div=4 (160 CTAs), 320 threads, baseline (no prefetch)
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, false, kUsePDL, 0>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, false, kUsePDL, 0, kEnableVT>, params);
     } else if (mode == 2) {
       // div=8 (320 CTAs), 160 threads, baseline (no prefetch)
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, false, kUsePDL, 0>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, false, kUsePDL, 0, kEnableVT>, params);
     } else {
       // div=4 (160 CTAs), 160 threads, baseline (no prefetch)
       LaunchKernel(dim3((N >> 6) * 4, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 160, false, kUsePDL, 0>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 160, false, kUsePDL, 0, kEnableVT>, params);
     }
   }
 
@@ -3811,62 +4091,62 @@ struct MoeW4A16MarlinGemvKernel {
     const auto dev = device.unwrap();
     if (mode == 21) {
       LaunchKernel(dim3(M, (N >> 6) * 4), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 2, false, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 2, false, true, kEnableVT>, params);
     } else if (mode == 23) {
       LaunchKernel(dim3(M, (N >> 6) * 8), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 1, false, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 1, false, true, kEnableVT>, params);
     } else if (mode == 14) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 1>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 1, true, false, kEnableVT>, params);
     } else if (mode == 15) {
       if (M == 1) {
         LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 2, true>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 2, true, false, kEnableVT>, params);
       } else {
         LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 2, false>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 2, false, false, kEnableVT>, params);
       }
     } else if (mode == 24) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 4, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 4, true, false, kEnableVT>, params);
     } else if (mode == 25) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 5, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 5, true, false, kEnableVT>, params);
     } else if (mode == 26) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 10, true>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 4, 320, true, kUsePDL, 10, true, false, kEnableVT>, params);
     } else if (mode == 16) {
       if (M == 1) {
         LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 1, true>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 1, true, false, kEnableVT>, params);
       } else {
         LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 1, false>, params);
+            moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 1, false, false, kEnableVT>, params);
       }
     } else if (mode == 17) {
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 2>, params);
+          moe_w4a16_w2_nosmem_v9_kernel<640, 10, 8, 160, true, kUsePDL, 2, true, false, kEnableVT>, params);
     } else if (mode == 6) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, true, kUsePDL, 1>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, true, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 7) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, true, kUsePDL, 2>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, true, kUsePDL, 2, kEnableVT>, params);
     } else if (mode == 8) {
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, true, kUsePDL, 1>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, true, kUsePDL, 1, kEnableVT>, params);
     } else if (mode == 9) {
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, true, kUsePDL, 2>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, true, kUsePDL, 2, kEnableVT>, params);
     } else if (mode == 1) {
       LaunchKernel(dim3((N >> 6) * 4, M), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, true, kUsePDL, 0>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 320, true, kUsePDL, 0, kEnableVT>, params);
     } else if (mode == 2) {
       LaunchKernel(dim3((N >> 6) * 8, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, true, kUsePDL, 0>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 8, 160, true, kUsePDL, 0, kEnableVT>, params);
     } else {
       LaunchKernel(dim3((N >> 6) * 4, M), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 160, true, kUsePDL, 0>, params);
+          moe_w4a16_w2_reduce_v3_kernel<640, 10, 4, 160, true, kUsePDL, 0, kEnableVT>, params);
     }
   }
 
@@ -3938,13 +4218,13 @@ struct MoeW4A16MarlinGemvKernel {
     const auto dev = device.unwrap();
     if (mode == 3) {
       LaunchKernel(dim3((N >> 6) * 4, 5, M), 160, dev).enable_pdl(false)(
-          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 160, false>, params);
+          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 160, false, kEnableVT>, params);
     } else if (mode == 4) {
       LaunchKernel(dim3((N >> 6) * 4, 2, M), 320, dev).enable_pdl(false)(
-          moe_w4a16_w2_splitk_kernel<640, 10, 2, 4, 320, false>, params);
+          moe_w4a16_w2_splitk_kernel<640, 10, 2, 4, 320, false, kEnableVT>, params);
     } else if (mode == 5) {
       LaunchKernel(dim3((N >> 6) * 4, 5, M), 320, dev).enable_pdl(false)(
-          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 320, false>, params);
+          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 320, false, kEnableVT>, params);
     } else {
       RuntimeCheck(false, "unsupported splitk mode (expected 3, 4, or 5)");
     }
@@ -4022,13 +4302,13 @@ struct MoeW4A16MarlinGemvKernel {
     const auto dev = device.unwrap();
     if (mode == 3) {
       LaunchKernel(dim3((N >> 6) * 4, 5, M), 160, dev).enable_pdl(false)(
-          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 160, true>, params);
+          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 160, true, kEnableVT>, params);
     } else if (mode == 4) {
       LaunchKernel(dim3((N >> 6) * 4, 2, M), 320, dev).enable_pdl(false)(
-          moe_w4a16_w2_splitk_kernel<640, 10, 2, 4, 320, true>, params);
+          moe_w4a16_w2_splitk_kernel<640, 10, 2, 4, 320, true, kEnableVT>, params);
     } else if (mode == 5) {
       LaunchKernel(dim3((N >> 6) * 4, 5, M), 320, dev).enable_pdl(false)(
-          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 320, true>, params);
+          moe_w4a16_w2_splitk_kernel<640, 10, 5, 4, 320, true, kEnableVT>, params);
     } else {
       RuntimeCheck(false, "unsupported splitk mode (expected 3, 4, or 5)");
     }
@@ -4097,17 +4377,17 @@ struct MoeW4A16MarlinGemvKernel {
     const auto dev = device.unwrap();
     if (mode == 10) {
       LaunchKernel(dim3((N >> 6) * 4, M * 10), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_part_kernel<640, 10, 10, 320, kUsePDL>, params);
+          moe_w4a16_w2_part_kernel<640, 10, 10, 320, kUsePDL, kEnableVT>, params);
       LaunchKernel(dim3(N >> 6, M), 64, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w2_epilogue_kernel<10, false, kUsePDL>, params);
     } else if (mode == 11) {
       LaunchKernel(dim3((N >> 6) * 4, M * 5), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_part_kernel<640, 10, 5, 320, kUsePDL>, params);
+          moe_w4a16_w2_part_kernel<640, 10, 5, 320, kUsePDL, kEnableVT>, params);
       LaunchKernel(dim3(N >> 6, M), 64, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w2_epilogue_kernel<5, false, kUsePDL>, params);
     } else if (mode == 12) {
       LaunchKernel(dim3((N >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_part_kernel<640, 10, 10, 160, kUsePDL>, params);
+          moe_w4a16_w2_part_kernel<640, 10, 10, 160, kUsePDL, kEnableVT>, params);
       LaunchKernel(dim3(N >> 6, M), 64, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w2_epilogue_kernel<10, false, kUsePDL>, params);
     } else {
@@ -4182,17 +4462,17 @@ struct MoeW4A16MarlinGemvKernel {
     const auto dev = device.unwrap();
     if (mode == 10) {
       LaunchKernel(dim3((N >> 6) * 4, M * 10), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_part_kernel<640, 10, 10, 320, kUsePDL>, params);
+          moe_w4a16_w2_part_kernel<640, 10, 10, 320, kUsePDL, kEnableVT>, params);
       LaunchKernel(dim3(N >> 6, M), 64, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w2_epilogue_kernel<10, true, kUsePDL>, params);
     } else if (mode == 11) {
       LaunchKernel(dim3((N >> 6) * 4, M * 5), 320, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_part_kernel<640, 10, 5, 320, kUsePDL>, params);
+          moe_w4a16_w2_part_kernel<640, 10, 5, 320, kUsePDL, kEnableVT>, params);
       LaunchKernel(dim3(N >> 6, M), 64, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w2_epilogue_kernel<5, true, kUsePDL>, params);
     } else if (mode == 12) {
       LaunchKernel(dim3((N >> 6) * 4, M * 10), 160, dev).enable_pdl(kUsePDL)(
-          moe_w4a16_w2_part_kernel<640, 10, 10, 160, kUsePDL>, params);
+          moe_w4a16_w2_part_kernel<640, 10, 10, 160, kUsePDL, kEnableVT>, params);
       LaunchKernel(dim3(N >> 6, M), 64, dev).enable_pdl(kUsePDL)(
           moe_w4a16_w2_epilogue_kernel<10, true, kUsePDL>, params);
     } else {

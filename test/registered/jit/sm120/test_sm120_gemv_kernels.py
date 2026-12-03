@@ -224,7 +224,7 @@ ROWWISE_M = [1, 2, 3, 4, 5, 8, 12, 16]
 @pytest.mark.parametrize("n,k", ROWWISE_SHAPES)
 @pytest.mark.parametrize("m", ROWWISE_M)
 def test_rowwise_fp8_gemv(m, n, k):
-    """SGLANG_SM120_ROWWISE_FP8_GEMV: all Qwen3.8 dense shapes at M = 1..16 vs FP32 reference."""
+    """SGLANG_SM120_ROWWISE_FP8_GEMV: all Qwen3.8 dense shapes vs FP32 reference (dispatch cap M <= 4)."""
     from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv import (
         rowwise_fp8_w8a16_gemv,
         rowwise_fp8_w8a16_gemv_supported,
@@ -232,7 +232,7 @@ def test_rowwise_fp8_gemv(m, n, k):
 
     x = _x(m, k, seed=1000 + m * 17 + n + k)
     w, s, wd = _rowwise_weight(n, k, seed=2000 + n * 7 + k)
-    assert rowwise_fp8_w8a16_gemv_supported(x, w, s, None, check_enabled=False)
+    assert rowwise_fp8_w8a16_gemv_supported(x, w, s, None, check_enabled=False) == (m <= 4)
     ref = x.float() @ wd.T
     bound = gemv_bound(ref, x.float().abs() @ wd.abs().T, k)
     out = rowwise_fp8_w8a16_gemv(x, w, s)
@@ -277,7 +277,7 @@ def test_rowwise_fp8_gemv_modes(mode, n, k, m):
 @pytest.mark.parametrize("n,k", [(1280, 2560), (1280, 320), (512, 4096)])
 @pytest.mark.parametrize("m", ROWWISE_M)
 def test_rowwise_fp8_gemv_silu(m, n, k):
-    """SGLANG_SM120_ROWWISE_FP8_GEMV_SILU (B3): fused gate_up + SiLU(gate) * up for M = 1..16."""
+    """SGLANG_SM120_ROWWISE_FP8_GEMV_SILU (B3): fused gate_up + SiLU(gate) * up (dispatch cap M <= 8)."""
     from sglang.kernels.ops.gemm.mxfp8_w8a16_gemv_silu import (
         rowwise_fp8_w8a16_gemv_silu,
         rowwise_fp8_w8a16_gemv_silu_supported,
@@ -285,7 +285,7 @@ def test_rowwise_fp8_gemv_silu(m, n, k):
 
     x = _x(m, k, seed=5000 + m * 19 + n)
     w, s, wd = _rowwise_weight(n, k, seed=5100 + n + k)
-    assert rowwise_fp8_w8a16_gemv_silu_supported(x, w, s, None, check_enabled=False)
+    assert rowwise_fp8_w8a16_gemv_silu_supported(x, w, s, None, check_enabled=False) == (m <= 8)
     h = x.float() @ wd.T
     habs = x.float().abs() @ wd.abs().T
     gate, up = h[:, : n // 2], h[:, n // 2 :]

@@ -481,7 +481,8 @@ def test_marlin_gemv_vt_row_skip_exact(nvfp4_moe, m):
 
     inter_vt = torch.full((m, TOPK, INTER), 7.0, dtype=torch.bfloat16, device=DEVICE)
     mw.moe_w4a16_w13_silu(
-        x, layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, masked_ids, inter_vt
+        x, layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, masked_ids, inter_vt,
+        enable_vt=True,
     )
     assert torch.equal(inter_vt[: active_len + 1], inter_full[: active_len + 1])
     if active_len + 1 < m:
@@ -491,7 +492,7 @@ def test_marlin_gemv_vt_row_skip_exact(nvfp4_moe, m):
         out_vt = torch.full((m, HIDDEN), 7.0, dtype=torch.bfloat16, device=DEVICE)
         mw.moe_w4a16_w2_reduce(
             inter_vt, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
-            masked_ids, masked_wts, out_vt, mode=w2_mode,
+            masked_ids, masked_wts, out_vt, mode=w2_mode, enable_vt=True,
         )
         if w2_mode == -1:
             assert torch.equal(out_vt[: active_len + 1], out_full[: active_len + 1])
@@ -504,7 +505,7 @@ def test_marlin_gemv_vt_row_skip_exact(nvfp4_moe, m):
     out_sg_vt = torch.full((m, HIDDEN), 7.0, dtype=torch.bfloat16, device=DEVICE)
     mw.moe_w4a16_w2_reduce_shared_gate(
         inter_vt, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
-        masked_ids, masked_wts, shared, x, gate_w, out_sg_vt,
+        masked_ids, masked_wts, shared, x, gate_w, out_sg_vt, enable_vt=True,
     )
     assert torch.equal(out_sg_vt[: active_len + 1], out_sg_full[: active_len + 1])
     if active_len + 1 < m:
@@ -520,14 +521,15 @@ def test_marlin_gemv_vt_row_skip_exact(nvfp4_moe, m):
     part_wts[0, 5:] = 0.0
     inter_p = torch.full((1, TOPK, INTER), 7.0, dtype=torch.bfloat16, device=DEVICE)
     mw.moe_w4a16_w13_silu(
-        x[:1], layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, part_ids, inter_p
+        x[:1], layer.w13_weight, layer.w13_weight_scale, layer.w13_weight_scale_2, part_ids, inter_p,
+        enable_vt=True,
     )
     assert torch.equal(inter_p[0, :5], inter_full[0, :5])
     assert torch.all(inter_p[0, 5:] == 0)
     out_p = torch.empty((1, HIDDEN), dtype=torch.bfloat16, device=DEVICE)
     mw.moe_w4a16_w2_reduce(
         inter_p, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
-        part_ids, part_wts, out_p,
+        part_ids, part_wts, out_p, enable_vt=True,
     )
     # Reference: zero out slots 3 and 5..9 in wts with valid expert ids.
     ref_wts = wts[:1].clone()
@@ -574,7 +576,7 @@ def test_marlin_gemv_w13_with_fused_topk_vt_lens(nvfp4_moe, m, active_len):
     out_vt = torch.full((m, HIDDEN), 7.0, dtype=torch.bfloat16, device=DEVICE)
     mw.moe_w4a16_w2_reduce(
         inter_vt, layer.w2_weight, layer.w2_weight_scale, layer.w2_weight_scale_2,
-        ids_vt, wts_vt, out_vt,
+        ids_vt, wts_vt, out_vt, enable_vt=True,
     )
 
     assert torch.equal(ids_vt[: active_len + 1], ids_full[: active_len + 1])
@@ -590,14 +592,14 @@ def test_marlin_gemv_w13_with_fused_topk_vt_lens(nvfp4_moe, m, active_len):
 
 @pytest.mark.parametrize("use_gemv", [True, False])
 def test_fused_marlin_moe_vt_context_m16(nvfp4_moe, use_gemv):
-    """fused_marlin_moe at M=16 under VT verify_moe_context is bit-exact on active rows for both GEMV and stock Marlin."""
+    """fused_marlin_moe at M=16 under VT verify_moe_context is bit-exact for SM120 GEMV and within Marlin split-K bound for stock Marlin."""
     from types import SimpleNamespace
 
     from sglang.srt.environ import envs
     from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import fused_marlin_moe
     from sglang.srt.speculative.vt_kernels import length_buffer, verify_moe_context
 
-    _, layer = nvfp4_moe
+    ckpt, layer = nvfp4_moe
     m, active_len = 16, 4
     x, ids, wts = _inputs(m, 1600 + int(use_gemv))
     dummy_gate = torch.empty((m, EXPERTS), device=DEVICE)
@@ -624,7 +626,22 @@ def test_fused_marlin_moe_vt_context_m16(nvfp4_moe, use_gemv):
                 w2_global_scale=layer.w2_weight_scale_2, num_bits=4, is_gated=True,
             )
 
-    assert torch.equal(got[: active_len + 1], ref[: active_len + 1])
+    if use_gemv:
+        assert torch.equal(got[: active_len + 1], ref[: active_len + 1])
+    else:
+        # Stock Marlin uses split-K BF16 atomic reduction whose grid depends on active block count.
+        w13_a, w2_a = _expert_weights(ckpt, ids[: active_len + 1])
+        _, _, out_ref, out_bound = _moe_reference(
+            x[: active_len + 1], w13_a, w2_a, wts[: active_len + 1], up_first=False
+        )
+        assert_within("stock fused_marlin_moe VT active rows vs FP32 ref", got[: active_len + 1], out_ref, out_bound)
+        assert_within("stock fused_marlin_moe VT active rows vs unmasked", got[: active_len + 1], ref[: active_len + 1], 2 * out_bound)
+        cos = F.cosine_similarity(
+            got[: active_len + 1].float().reshape(-1),
+            ref[: active_len + 1].float().reshape(-1),
+            dim=0,
+        )
+        assert float(cos) > 0.9999, f"stock Marlin VT cosine similarity too low: {float(cos):.6f}"
     assert torch.all(got[active_len + 1 :] == 0)
     assert torch.all(vt_ids[active_len + 1 :] == -1)
     assert torch.all(vt_wts[active_len + 1 :] == 0.0)

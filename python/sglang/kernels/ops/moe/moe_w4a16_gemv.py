@@ -87,11 +87,11 @@ def fuse_router_w13_enabled() -> bool:
     )
 
 
-@lru_cache(maxsize=2)
-def _jit_moe_w4a16_gemv_module(use_pdl: bool = True) -> Module:
-    args = make_cpp_args(use_pdl)
+@lru_cache(maxsize=4)
+def _jit_moe_w4a16_gemv_module(use_pdl: bool = True, enable_vt: bool = False) -> Module:
+    args = make_cpp_args(use_pdl, enable_vt)
     return load_jit(
-        "moe_w4a16_marlin_gemv_v24_sm120",
+        "moe_w4a16_marlin_gemv_v25_sm120",
         *args,
         cuda_files=["moe/moe_w4a16_marlin_gemv_sm120.cuh"],
         cuda_wrappers=[
@@ -135,10 +135,11 @@ def moe_w4a16_w13_silu(
     topk_ids: torch.Tensor,
     inter_out: torch.Tensor,
     mode: int = -1,
+    enable_vt: bool = False,
 ) -> None:
     if mode < 0:
         mode = (22 if _W13_MULTI_MODE is None else _W13_MULTI_MODE) if x.shape[0] > 1 else _W13_M1_DEFAULT_MODE
-    _jit_moe_w4a16_gemv_module(True).run_w13_silu(
+    _jit_moe_w4a16_gemv_module(True, enable_vt).run_w13_silu(
         x,
         w13,
         w13_scale.view(torch.uint8),
@@ -166,8 +167,9 @@ def moe_w4a16_w13_silu_with_topk(
 ) -> None:
     if mode < 0:
         mode = (24 if _W13_MULTI_MODE is None else _W13_MULTI_MODE) if x.shape[0] > 1 else _W13_TOPK_M1_DEFAULT_MODE
+    enable_vt = vt_lens is not None
     vt_lens_t = _get_empty_vt_lens(x.device) if vt_lens is None else vt_lens
-    _jit_moe_w4a16_gemv_module(True).run_w13_silu_with_topk(
+    _jit_moe_w4a16_gemv_module(True, enable_vt).run_w13_silu_with_topk(
         x,
         w13,
         w13_scale.view(torch.uint8),
@@ -190,10 +192,12 @@ def moe_w4a16_w2_reduce(
     topk_weights: torch.Tensor,
     out: torch.Tensor,
     mode: int = -1,
+    enable_vt: bool = False,
 ) -> None:
     mode = select_w2_mode(inter.shape[0], mode)
+    mod = _jit_moe_w4a16_gemv_module(True, enable_vt)
     if mode in (18, 19) and 2 <= inter.shape[0] <= 8:
-        _jit_moe_w4a16_gemv_module(True).run_w2_grouped(
+        mod.run_w2_grouped(
             inter,
             w2,
             w2_scale.view(torch.uint8),
@@ -207,7 +211,7 @@ def moe_w4a16_w2_reduce(
         return
     if mode in (10, 11, 12):
         partials, _ = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
-        _jit_moe_w4a16_gemv_module(True).run_w2_twostage(
+        mod.run_w2_twostage(
             inter,
             w2,
             w2_scale.view(torch.uint8),
@@ -221,7 +225,7 @@ def moe_w4a16_w2_reduce(
         return
     if mode in (3, 4, 5):
         partials, done = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
-        _jit_moe_w4a16_gemv_module(True).run_w2_splitk(
+        mod.run_w2_splitk(
             inter,
             w2,
             w2_scale.view(torch.uint8),
@@ -234,7 +238,7 @@ def moe_w4a16_w2_reduce(
             int(mode),
         )
         return
-    _jit_moe_w4a16_gemv_module(True).run_w2_reduce(
+    mod.run_w2_reduce(
         inter,
         w2,
         w2_scale.view(torch.uint8),
@@ -258,10 +262,12 @@ def moe_w4a16_w2_reduce_shared_gate(
     shared_gate_w: torch.Tensor,
     out: torch.Tensor,
     mode: int = -1,
+    enable_vt: bool = False,
 ) -> None:
     mode = select_w2_mode(inter.shape[0], mode)
+    mod = _jit_moe_w4a16_gemv_module(True, enable_vt)
     if mode in (18, 19) and 2 <= inter.shape[0] <= 8:
-        _jit_moe_w4a16_gemv_module(True).run_w2_grouped_shared_gate(
+        mod.run_w2_grouped_shared_gate(
             inter,
             w2,
             w2_scale.view(torch.uint8),
@@ -278,7 +284,7 @@ def moe_w4a16_w2_reduce_shared_gate(
         return
     if mode in (10, 11, 12):
         partials, _ = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
-        _jit_moe_w4a16_gemv_module(True).run_w2_twostage_shared_gate(
+        mod.run_w2_twostage_shared_gate(
             inter,
             w2,
             w2_scale.view(torch.uint8),
@@ -295,7 +301,7 @@ def moe_w4a16_w2_reduce_shared_gate(
         return
     if mode in (3, 4, 5):
         partials, done = _get_w2_splitk_bufs(inter.device, inter.shape[0], out.shape[1])
-        _jit_moe_w4a16_gemv_module(True).run_w2_splitk_shared_gate(
+        mod.run_w2_splitk_shared_gate(
             inter,
             w2,
             w2_scale.view(torch.uint8),
@@ -311,7 +317,7 @@ def moe_w4a16_w2_reduce_shared_gate(
             int(mode),
         )
         return
-    _jit_moe_w4a16_gemv_module(True).run_w2_reduce_shared_gate(
+    mod.run_w2_reduce_shared_gate(
         inter,
         w2,
         w2_scale.view(torch.uint8),

@@ -639,10 +639,14 @@ def test_eagle_sample_end_to_end_dispatch_cpu(monkeypatch):
             accept_token_num[b] = nc
         return predicts, accept_index, accept_token_num
 
+    orig_sgl_kernel = sys.modules.get("sgl_kernel")
     fake_sgl_kernel = types.ModuleType("sgl_kernel")
     fake_sgl_kernel.top_k_renorm_prob = _mock_dense_topk
     fake_sgl_kernel.top_p_renorm_prob = _mock_dense_topp
     fake_sgl_kernel.tree_speculative_sampling_target_only = _mock_dense_tree
+    fake_sgl_kernel.fast_topk = lambda x, k, dim=-1: torch.topk(x, k, dim=dim)
+    if orig_sgl_kernel is not None:
+        fake_sgl_kernel.__getattr__ = lambda name: getattr(orig_sgl_kernel, name)
     monkeypatch.setitem(sys.modules, "sgl_kernel", fake_sgl_kernel)
 
     monkeypatch.setattr(sv_mod, "sparse_target_probs", _mock_sparse_probs)

@@ -2690,12 +2690,16 @@ struct RowwiseFp8W8A16GemvKernel {
         split_k = compute_split_k(N, K);
         mode = (split_k > 1u) ? 12 : 1;
       } else if (K == 6144u) {
-        mode = (M <= 4u) ? 6 : 1;
+        mode = (M == 1u) ? 6 : 1;
       } else if (K == 4096u) {
         mode = (M <= 4u) ? 7 : 1;
       } else if (K == 2560u) {
         if (N <= 2560u) {
           mode = 5;
+        } else if (M == 1u) {
+          mode = 8;
+        } else if (N >= 4096u && M <= 4u) {
+          mode = 4;
         } else {
           mode = (M >= 4u) ? 9 : 8;
         }

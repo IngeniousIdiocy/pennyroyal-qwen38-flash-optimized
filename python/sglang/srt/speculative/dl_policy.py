@@ -92,12 +92,12 @@ def dl_hostw_steps(environ=None) -> tuple[int, ...]:
 def dl_stepup_steps(steps, available_steps, environ=None) -> int:
     env = os.environ if environ is None else environ
     enabled = _flag_enabled(env, "SGLANG_RND_DL_STEPUP")
-    if steps not in (3, 7, 15):
+    if not enabled or steps not in (3, 7, 15):
         return steps
     if steps == 15 and not dl_stepup31_enabled(env):
         return steps
     tau = dl_tau(env, steps=steps)
-    if not enabled or tau == 0:
+    if tau == 0:
         return steps
     destination = {3: 7, 7: 15, 15: 31}[steps]
     return destination if destination in available_steps else steps

@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 _ENABLED = envs.SGLANG_SM120_MXFP8_GEMV.get()
 _GDN_NORM_OUT_FUSE_ENABLED = envs.SGLANG_SM120_GDN_NORM_OUT_FUSE.get()
 _MAX_M = 8
-_ROWWISE_MAX_M = 16
+_ROWWISE_MAX_M = 4
 _GDN_FUSE_MAX_M = 1
 _GDN_PDL_NORM_ENABLED = envs.SGLANG_SM120_GDN_PDL_NORM.get()
 _QSA_SIGMOID_OUT_FUSE_ENABLED = envs.SGLANG_SM120_QSA_SIGMOID_OUT_FUSE.get()
@@ -129,7 +129,7 @@ def extract_rowwise_fp8_linear(
 def _jit_rowwise_fp8_w8a16_gemv_module() -> Module:
     args = make_cpp_args(is_arch_support_pdl())
     return load_jit(
-        "rowwise_fp8_w8a16_gemv_sm120_v1",
+        "rowwise_fp8_w8a16_gemv_sm120_v2",
         *args,
         cuda_files=["gemm/mxfp8_w8a16_gemv_sm120.cuh"],
         cuda_wrappers=[
@@ -832,7 +832,7 @@ def rowwise_fp8_w8a16_gemv_with_bf16_aux_supported(
         or x.dtype != torch.bfloat16
         or x.dim() != 2
         or not x.is_contiguous()
-        or not (1 <= x.shape[0] <= 8)
+        or not (1 <= x.shape[0] <= 4)
         or w_fp8_nk.dtype != torch.float8_e4m3fn
         or w_fp8_nk.dim() != 2
         or not w_fp8_nk.is_contiguous()
