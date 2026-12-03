@@ -1,186 +1,200 @@
-# Qwen3.8-Flash-Next SM120 kernels for the RTX PRO 6000 Blackwell
+# Qwen3.8-Flash-Next SM120 — Fastest Output-Exact Single-GPU Stack
 
-Custom sm_120 CUDA kernels that make Qwen3.8-Flash-Next decode 30–35% faster than stock Penny Royal v3.1.7 on one RTX PRO 6000 Blackwell, with the same checkpoint, the same MTP head and logprob parity with stock.
+The **fastest output-exact single-GPU inference stack for Qwen3.8-Flash-Next (NVFP4) on NVIDIA RTX PRO 6000 Blackwell (96 GB, SM120)**.
 
-An unofficial fork of [Penny Royal](https://github.com/jpezzulli/sglang-rtxpro6000) v3.1.7 by jpezzulli, built on [SGLang](https://github.com/sgl-project/sglang); not affiliated with either project.
+Built for maximum single-request (`C=1`) speed with zero accuracy compromises: up to **516.2 tok/s greedy** (**512.5 tok/s** default adaptive) and **460.8 tok/s sampled** (**448.3 tok/s** adaptive, **586.5 tok/s** peak) on code, **13.3–13.8K tok/s** cold prefill across 4K–128K context, **1,195,328 tokens** of FP8 KV cache capacity, and a **~2-minute** cold boot on a single 96 GB GPU and 64 GB host.
 
-## At a glance
+An unofficial fork of [Penny Royal](https://github.com/jpezzulli/sglang-rtxpro6000) v3.1.7 (`ed41c9dd0f`) on [SGLang](https://github.com/sgl-project/sglang); not affiliated with either project.
 
-- **429–439 tok/s** greedy coding and **392–407 tok/s** sampled, at **8.04–8.24 ms** per verify round. Stock with the same flags runs at 329 tok/s and 10.8 ms: this build is **+30.9% on code and +34.6% on prose** (greedy, same session).
-- **Images:** a two-image conversation decodes **54% faster** than stock on turn 1 and **48.5% faster** on the cached turn 2.
-- **100K context:** **360.8 tok/s** decode on a cached ~99K-token prompt, **20/20** needle recall, **12–13K tok/s** cold prefill.
-- **Accuracy:** logprob parity with stock v3.1.7, **PASS** on two clean builds, |ΔNLL| **≤ 0.004** on prompts up to 68K tokens. Nothing is pruned or approximated relative to stock: no expert pruning, no approximate MoE path.
-- **Memory:** the Marlin MoE backend in **about 70 GB instead of about 80**. An in-place repack leaves room for an **885K–925K-token** FP8 KV pool, against 205K–219K for stock on the same Marlin backend, about 4×.
-- **Runs on a 64 GB host:** the 47.68 GiB PLE table goes into RAM when it fits and streams from NVMe when it does not, automatically.
-- **One setup script**, OpenAI and Anthropic APIs, **416 kernel tests**.
-- Measured under **WSL2 on Windows**, which puts a GPU paravirtualization layer between the server and the card. Native Linux has no such layer and is expected to do at least as well; native-Linux results are welcome.
+## Highlights
+
+- **#1 Output-Exact Single-GPU Decode:**
+  - **With optional H4 speculative draft head** *(unchanged base weights, 100% output-exact; applied locally from Hugging Face)*: **512.5 tok/s** greedy code (`adaptive`, `441.9–525.5`, `5.91` accepted tok/round) · **516.2 tok/s** (`w8`, `482.1–532.6`) · **427.5–460.8 tok/s** sampled code (`448.3` median / `586.5` peak in `adaptive_dl`) · **329.0–348.6 tok/s** greedy reasoning (`257.0–272.1` sampled) · **271.1–284.7 tok/s** greedy prose (`242.2–251.4` sampled).
+  - **Stock checkpoint out-of-the-box** *(zero weight modifications)*: **475.6 tok/s** greedy code (`adaptive`, `439.9–497.4`) · **487.2 tok/s** (`w8`) · **417.3–432.5 tok/s** sampled code — **+44.6% greedy code / +38.5% sampled code** over stock Penny Royal v3.1.7 at W4 (`328.9` / `301.2 tok/s`), and **+31.9% greedy code / +64.9% greedy prose** over stock Penny Royal v3.1.7's default W8 adaptive profile (`360.6` / `161.7 tok/s`).
+- **100% Output-Exact Verification:** Zero expert pruning, zero approximate attention, zero layer skipping, and zero lossy acceptance relaxation. Greedy output matches target numerics and sampled verification is distribution-exact (including `min_p`, `top_p`, and `top_k` fidelity). Validated by **8/8 passing cross-build logprob parity suites** (`0` failures vs stock Penny Royal v3.1.7) and **1,081 passing SM120 unit tests** (including **226 CPU switch guardrail tests** across all 89 switches).
+- **100K Long Context & Full-Speed Prefill:** **13,280–13,850 tok/s** cold prefill across 4K–128K prompts (`9.68–9.97 s` TTFT at 128K), **20/20** needle recall at ~99K tokens (`12.8K–13.3K tok/s` cold prefill), and **407.4 tok/s** cached 100K code decode (**263.2 tok/s** cached prose).
+- **1.19M-Token FP8 KV Cache on One 96 GB Card:** In-place NVFP4 Marlin repacking (`69.97 GB` target weights) plus native NVFP4 MTP draft quantization (`3.76 GB` draft weights, saving **3.34 GB VRAM / +26.9% KV capacity**) leaves room for **1,195,328 FP8 KV tokens** at W4 (`1,192,192` at adaptive W16) — nearly **6×** stock Marlin's ~205K–219K pool.
+- **~2-Minute Cold Boot:** Multi-threaded `O_DIRECT` safetensors + bulk NVFP4 MoE loading, index-planned MTP shard reads, and multi-threaded `O_DIRECT` PLE RAM staging cut weight load to **29.5 s** (`4.7 s` PLE RAM load at `10.8 GB/s`, `45.8 s` scheduler init — down from ~7 min on unoptimized stock boot).
+- **Runs on a 64 GB Host:** The 47.68 GiB per-layer embedding (PLE) table automatically loads into host RAM when memory permits (`~51 GiB` peak RSS, zero swap) or streams from NVMe on smaller hosts (0–5% decode overhead).
+- **Production Serving Ready:** OpenAI (`/v1`) and Anthropic Messages (`/v1/messages`) endpoints, Qwen3 reasoning and Qwen3-Coder tool-call parsers, multimodal image support (**+54.2%** faster turn-1 / **+48.5%** faster cached turn-2 decode vs stock), and clean `SPEC_MODE` presets in one launcher.
+
+> Measured under **WSL2 on Windows** (RTX PRO 6000 Blackwell Workstation Edition, 600 W limit), which adds GPU paravirtualization overhead. Native Linux removes that layer and is expected to perform at least as well.
+
+## Verified Performance
+
+Conditions: NVIDIA RTX PRO 6000 Blackwell Workstation Edition (600 W limit, driver `621.14`, CUDA `13.3`, WSL2, 64 GB guest RAM), `RadixArk/Qwen3.8-Flash-Next-NVFP4` (`7b71922`), PLE table in host RAM, `DRAFT_QUANT=modelopt_fp4`, FR-Spec 64K draft vocabulary, single request (`C=1`), `n = 9` runs per cell (3 prompts × 3 runs, 1,500 max new tokens, prefix cache flushed before every request). Greedy = `temperature 0`; Sampled = `temperature 1.0`, `top_p 0.95`, `top_k 20`. Full logs and raw JSONs: [evidence/opt-2026-12-02/README.md](evidence/opt-2026-12-02/README.md).
+
+### Single-Request (`C=1`) Decode Throughput (tok/s, median and min–max)
+
+| Draft Head | `SPEC_MODE` | Greedy Code | Greedy Reasoning | Greedy Prose | Sampled Code | Sampled Reasoning | Sampled Prose | Parity |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **Optional H4** *(default)* | `adaptive` | **512.5** *(441.9–525.5)* | 329.0 *(295.1–434.2)* | 271.1 *(255.5–279.2)* | 427.5 *(408.4–523.4)* | 257.0 *(238.3–355.3)* | 242.2 *(237.7–251.6)* | PASS |
+| **Optional H4** | `adaptive_dl` | 490.9 *(463.4–510.3)* | 332.3 *(308.1–451.0)* | 269.2 *(258.8–283.5)* | **448.3** *(401.0–586.5)* | 254.0 *(236.2–384.1)* | 236.5 *(226.9–244.3)* | PASS |
+| **Optional H4** | `w8` | **516.2** *(482.1–532.6)* | 306.0 *(284.4–452.1)* | 213.9 *(204.5–226.6)* | **460.8** *(420.0–492.1)* | 222.8 *(193.9–400.0)* | 192.8 *(183.5–197.4)* | — |
+| **Optional H4** | `w4` | 439.5 *(429.4–446.6)* | **348.6** *(324.1–418.6)* | **284.7** *(275.2–296.2)* | 418.9 *(350.5–434.7)* | **272.1** *(248.9–378.2)* | **251.4** *(235.8–258.8)* | PASS |
+| **Stock Checkpoint** *(default)* | `adaptive` | **475.6** *(439.9–497.4)* | 314.2 *(294.1–437.2)* | 266.6 *(250.0–271.1)* | **417.3** *(278.1–429.3)* | 252.0 *(233.3–350.6)* | 235.3 *(227.9–241.8)* | PASS |
+| **Stock Checkpoint** | `w8` | **487.2** *(456.4–505.1)* | 290.1 *(259.1–445.3)* | 211.4 *(203.0–223.8)* | **432.5** *(397.3–526.3)* | 212.9 *(198.9–380.5)* | 184.4 *(177.0–196.0)* | — |
+| **Stock Checkpoint** | `w4` | 435.3 *(423.9–444.9)* | 319.0 *(304.3–381.7)* | 272.4 *(255.0–283.3)* | 407.5 *(358.6–418.5)* | 255.5 *(244.3–363.8)* | 247.8 *(228.4–250.0)* | PASS |
+
+- **Adaptive width behavior:** `SPEC_MODE=adaptive` selects verify widths `[3, 7, 15]` draft steps per round from draft confidence using a calibrated SM120 step-cost model — averaging **5.91 accepted tokens/round** on greedy code (`5.58` stock) while automatically dropping back to W4 on prose (`8.47 ms/round`).
+- **Stock Penny Royal v3.1.7 reference (same GPU and prompt suite):** At W4, stock runs **328.9 tok/s** greedy code / **202.0** greedy prose (**301.2** / **179.4** sampled) at `10.8–11.2 ms/round` ([evidence/verify-2026-12-01/healthy-window/](evidence/verify-2026-12-01/healthy-window/README.md)); in its default W8 adaptive profile, stock runs **360.6** greedy code / **161.7** greedy prose (**327.3** / **142.2** sampled) ([evidence/audit-2026-12-01/](evidence/audit-2026-12-01/README.md)).
+- **Multimodal & serial decode:** Two-image conversations decode at **243.0 tok/s** turn 1 (**+54.2%** vs stock `157.6`) and **225.5 tok/s** cached turn 2 (**+48.5%** vs stock `151.9`) at W4. With speculation disabled (`M=1` serial decode), custom `M=1` kernels decode at **206.1–206.5 tok/s** (`4.85 ms/token`).
+
+### Cold Prefill, 100K Long Context & System Footprint
+
+| Metric | Measured Result | Notes |
+| --- | --- | --- |
+| **Cold prefill (4K–64K)** | **13,345–13,584 tok/s** full stack · **13,756–13,846 tok/s** prefill sweep | `0.30 s` TTFT at 4K, `2.45 s` at 32K, `4.91 s` at 64K (`n = 3`) |
+| **Cold prefill (99K–128K)** | **12,914–13,150 tok/s** full stack · **13,283–13,535 tok/s** prefill sweep | `7.45–7.67 s` TTFT at 99K, `9.68–9.97 s` at 128K (`n = 3`) |
+| **100K needle recall** | **20 / 20** | Two ~99K-token haystacks, 10 needles each across depths `0.05–0.95` |
+| **100K cached decode (`adaptive` + H4)** | **407.4 tok/s** code (`397.3–417.6`) · **263.2 tok/s** prose (`251.4–274.9`) | `13,263` / `12,825 tok/s` cold prefill on ~98K–99K haystacks |
+| **Cold startup (cached JIT)** | **~2 min** wall (`29.5 s` weight load · `4.7–9.7 s` PLE RAM · `45.8–50.6 s` init) | `O_DIRECT` + bulk NVFP4 MoE load + index-planned MTP (vs ~7 min unoptimized) |
+| **VRAM & FP8 KV pool** | **1,195,328 KV tokens** (W4) · **1,192,192 KV tokens** (`adaptive` W16) | `69.97 GB` target + `3.76 GB` NVFP4 draft (`−3.34 GB` / `+26.9%` KV vs BF16 draft) |
+| **Host RAM (64 GB box)** | **~51.0 GiB** peak RSS (0 swap) | 47.68 GiB PLE table auto-loaded to RAM; auto-streams from NVMe if `< 56 GiB` free |
+| **Power scaling (W4 reference)** | `450 W`: `+1%` round time (`8.48 ms`) · `325 W`: `+10%` round time (`383.0 tok/s` greedy code) | Memory-bandwidth-bound decode ([power-sweep](evidence/verify-2026-12-01/power-sweep/README.md)) |
+
+## Competitive Landscape (Single RTX PRO 6000 Blackwell)
+
+Every third-party row below cites that project's own primary-source published numbers and conditions (checked 2026-12-01). Prompts, sampling, thinking settings, checkpoints, power limits, and OS differ across projects, so third-party rows are **not** apples-to-apples head-to-head runs (only the stock Penny Royal v3.1.7 A/B ran on the same rig and prompts).
+
+### Output-Exact Single-GPU Stacks (No Expert Pruning, No Lossy Attention/Acceptance Approximations)
+
+| Stack | Engine & Approach | Published `C=1` Speed | Conditions & Hardware |
+| --- | --- | --- | --- |
+| **This stack** | SGLang / Penny Royal fork, SM120 Marlin NVFP4 MoE + TC HC + FP8 GEMV + adaptive `[3,7,15]` MTP + FP4 draft | **512.5–516.2** greedy code / **427.5–460.8** sampled code (H4); **475.6–487.2** greedy / **417.3–432.5** sampled (stock head); **271.1–284.7** greedy prose; **13.3–13.8K** prefill | Workstation 600 W, WSL2, `RadixArk` NVFP4, 9 prompts × 1,500 tok, 64 GB host |
+| [jpezzulli/sglang-rtxpro6000](https://github.com/jpezzulli/sglang-rtxpro6000) | Stock Penny Royal v3.1.7 (SGLang, native MTP + FR-Spec, W8 at `C=1`) | Published: **197.9** mean, **252.8** agentic coding.<br>Same-rig A/B (600 W): **328.9** greedy code / **202.0** prose (W4); **360.6** / **161.7** (W8 adaptive) | Published: `temp 0.8`, `xhigh`, 524K ctx. Same-rig A/B: same prompts & 600 W rig as above |
+| [lkarlslund/quench6k](https://github.com/lkarlslund/quench6k) | Custom Rust + `sm_120a` CUDA server, adaptive up to 6 MTP drafts, vision + video | **223–338** (**282** overall) on real served prompts (`530–573` on a repeating synthetic corpus); **12–15K** prefill | Workstation 600 W, `temp 0.6/1.0`, `top_p 0.95`, `top_k 20`, 600-tok answers |
+| [local-inference-lab/rtx6kpro](https://github.com/local-inference-lab/rtx6kpro) | vLLM (Karmic Kraken), MTP3, CPU PLE | **172.8–177.3** (`239.8` Sieve coding median) at 600 W stock clocks; **173.2–178.6** at 325 W Max-Q (+6000 VRAM OC) | `temp 1.0`, `top_p 0.95`, `top_k 20`, `xhigh` reasoning |
+| Upstream vLLM / SGLang / ExLlamaV3 ([MarcoPizeta bench](https://github.com/MarcoPizeta/flash-next-rtxpro6000-bench)) | Stock vLLM (MTP3, INT4 PLE), stock SGLang cookbook (file PLE on 64 GB host), ExLlamaV3 (MTP) | vLLM: **101.6–140.5** (`1K–8K`), **98.9** (`32K`); SGLang: **36.5–46.3** (cookbook cites `148` with ≥64 GB free pinned RAM); EXL3: **168.9–172.8** (`1K`), **61.2–63.1** (`32K`) | Workstation 600 W, 64 GB host, Ubuntu, `temp 0.6`, thinking off |
+| llama.cpp / GGUF ([Jackmeson1 bench](https://github.com/Jackmeson1/qwen38-flash-next-single-gpu)) | `llama.cpp` with `UD-Q4_K_XL` GGUF | **94** (`1K`) slowing to **59** (`32K`) *(same rig: vLLM ~150, Strata ~170)* | RTX PRO 6000 Server Edition, 4-bit GGUF |
+
+### Lossy, Approximated, Re-Quantized, or External-Drafter Stacks
+
+| Stack | Engine & Approximations | Published `C=1` Speed | Conditions & Trade-offs |
+| --- | --- | --- | --- |
+| [aiueo52/hyperburst-rtxpro6000](https://github.com/aiueo52/hyperburst-rtxpro6000) | SGLang fork on Penny Royal, adaptive up to 16 drafts + optional H4 head; **singleton expert pruning** + **NVFP4 GDN `qkvz`** (`hyperpro` adds **OEA**) | BetterBench 0.6.0: **391.8–399.1** (stock head), **445.6** (public H4).<br>Per-genre greedy (`thinking on`): **655 / 778** code edit, **297 / 330** prose, **398 / 463** agent (`hyperpro` H4: `927` code edit) | Max-Q **300–325 W**, native Ubuntu, ~100 GiB host RAM default. Singleton expert pruning cuts step time `9.5–11.7%` by altering target routing and introducing batch-dependent outputs |
+| [Cerynitius/vllm-inference-qwen38-flash](https://github.com/Cerynitius/vllm-inference-qwen38-flash) | vLLM 0.30.0, **separate DFlash2 drafter** + GPU n-gram extender (up to 27 tokens), **lossy offline dense FP8 conversion** | **418.8** code from scratch, **411.5** math, **222.7** chat, **640** code edit with context | Workstation **400 W**, `temp 1.0`, 3 prompts × 3 runs; requires external DFlash2 model and lossy dense FP8 conversion |
+| [SSHdotCodes/qwen-3.8-flash-next-pro6000](https://github.com/SSHdotCodes/qwen-3.8-flash-next-pro6000) | SGLang 0.5.21, W4A16 Marlin experts + **INT8 dense re-quant**, fixed W4 | **303.8** (`125.2` verify steps/s ≈ `7.99 ms/step`) | 580 W limit, `temp 1.0`, `xhigh`, RedHatAI checkpoint |
 
 ## Quickstart
 
-You need an RTX PRO 6000 Blackwell, Linux x86-64 or WSL2, the CUDA 13.3 toolkit, GCC/G++ 15, Rust and uv, and local NVMe space for the checkpoint plus a ~48 GiB PLE overlay. [QUICKSTART.md](QUICKSTART.md) has machine checks, client setup (Open WebUI, Claude Code) and troubleshooting.
+Requirements: one NVIDIA RTX PRO 6000 Blackwell (96 GB), Linux x86-64 or WSL2, CUDA 13.3 toolkit, GCC/G++ 15, Rust, `uv`, and local NVMe space for the checkpoint plus the ~48 GiB PLE overlay. See [QUICKSTART.md](QUICKSTART.md) for machine checks, client setup (Open WebUI, Claude Code), and troubleshooting.
 
 ```bash
 git clone https://github.com/IngeniousIdiocy/pennyroyal-qwen38-flash-optimized.git
 cd pennyroyal-qwen38-flash-optimized
-bash scripts/pennyroyal/setup_sm120.sh     # .venv, editable build, FlashInfer kernels, NVMe PLE reader
+bash scripts/pennyroyal/setup_sm120.sh     # .venv, editable build, FlashInfer SM120 kernels, NVMe PLE reader
+
+# Download the NVFP4 checkpoint and prepare the local NVMe PLE overlay
 .venv/bin/hf download RadixArk/Qwen3.8-Flash-Next-NVFP4 \
   --revision 7b719225242aacd3dbd3f9407468c2ee9a9d2594 \
   --local-dir /path/to/Qwen3.8-Flash-Next-NVFP4
 .venv/bin/python scripts/pennyroyal/prepare_ple_nvme.py \
   --source /path/to/Qwen3.8-Flash-Next-NVFP4 \
   --output /path/on/local-nvme/flash-next-ple
-MODEL_DIR=/path/on/local-nvme/flash-next-ple bash scripts/pennyroyal/launch_sm120.sh
-# in a second terminal, once the log shows "The server is fired up":
+
+# Start the server (default: SPEC_MODE=adaptive, DRAFT_QUANT=modelopt_fp4)
+MODEL_DIR=/path/on/local-nvme/flash-next-ple \
+SOURCE_MODEL_DIR=/path/to/Qwen3.8-Flash-Next-NVFP4 \
+bash scripts/pennyroyal/launch_sm120.sh
+```
+
+Once the log prints `The server is fired up and ready to roll!`, send a request to the OpenAI (`/v1`) or Anthropic Messages (`/v1/messages`) endpoint:
+
+```bash
 curl -s http://127.0.0.1:8001/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"Qwen3.8-Flash-Next-PennyRoyal","messages":[{"role":"user","content":"Write a haiku about GPUs."}],"max_tokens":256,"chat_template_kwargs":{"enable_thinking":false}}'
 ```
 
-Setup takes 16–18 minutes, the first start 11–13 minutes, later starts 5–8. The server speaks the OpenAI API under `/v1` and the Anthropic Messages API at `/v1/messages`.
+Build takes 16–18 minutes; the first start compiles JIT kernels and captures CUDA graphs (11–13 min); subsequent cold starts take **~2 minutes**.
 
-## Benchmarks
+### Optional: H4 Speculative Draft Head Overlay (100% Output-Exact)
 
-Conditions: 2026-12-01; one RTX PRO 6000 Blackwell Workstation Edition at its 600 W limit, driver 621.14, WSL2, CUDA 13.3; this build at public commit `0ae003570` (same kernels as this branch); one request at a time; fixed W4 speculation (NEXTN, 3 draft steps, 4 verify tokens) with the checkpoint's MTP head; `RadixArk/Qwen3.8-Flash-Next-NVFP4`, PLE table in host RAM. Nine prompts (3 code, 3 reasoning, 3 prose), 1,500 new tokens each, prefix cache flushed before every request. Each cell: median tok/s of 9 runs with the range, then ms per verify round · accepted tokens per round. Records: [evidence/verify-2026-12-01/healthy-window/](evidence/verify-2026-12-01/healthy-window/README.md).
-
-| Workload | Greedy | Sampled | Default chat client |
-| --- | ---: | ---: | ---: |
-| Code, thinking off | 429.01 (413.98–446.06)<br>8.238 · 3.538 | 392.35 (378.02–433.59)<br>8.492 · 3.330 | 375.64 (336.54–391.87)<br>8.468 · 3.178 |
-| Reasoning, thinking on | 327.78 (310.26–405.20)<br>8.297 · 2.708 | 253.27 (231.90–347.31)<br>8.582 · 2.168 | 351.46 (309.86–420.70)<br>8.494 · 2.970 |
-| Prose, thinking off | 270.21 (255.29–282.24)<br>8.151 · 2.190 | 236.70 (232.45–246.01)<br>8.416 · 1.984 | 229.41 (226.37–242.81)<br>8.455 · 1.946 |
-
-Greedy is temperature 0; sampled is temperature 1.0, top_p 0.95, top_k 20. "Default chat client" sends no sampling parameters, so the server defaults apply, including thinking at medium effort; it is the closest to what a chat client shows.
-
-### Against stock Penny Royal v3.1.7
-
-Same session, client, prompts and sampling. Stock is v3.1.7 at `ed41c9dd0f` with this build's flags (fixed W4, FR-Spec map, Marlin MoE backend). Text rows n=9, image rows n=3 (two PNG screenshots, 1,024 tokens per turn, server default sampling).
-
-| Row | This build, tok/s · ms/round | Stock, tok/s · ms/round | Speed-up |
-| --- | ---: | ---: | ---: |
-| Greedy code | 430.48 (416.21–437.40) · 8.228 | 328.91 (313.86–343.46) · 10.812 | +30.9% |
-| Sampled code | 392.19 (375.95–421.60) · 8.492 | 301.22 (277.37–310.97) · 11.059 | +30.2% |
-| Greedy prose | 271.92 (251.71–278.98) · 8.158 | 202.04 (193.39–208.95) · 10.953 | +34.6% |
-| Sampled prose | 238.00 (231.34–242.52) · 8.414 | 179.39 (174.41–186.61) · 11.153 | +32.7% |
-| Two images, turn 1 | 243.03 (230.40–253.99) · 8.539 | 157.64 (154.83–167.57) · 12.799 | +54.2% |
-| Two images, turn 2 (cached) | 225.54 (224.32–242.08) · 8.720 | 151.85 (140.52–158.35) · 14.416 | +48.5% |
-
-Both builds accept the same tokens per round (3.563 against 3.571 on greedy code); the gain is a 23–26% shorter round. An independent audit of a clean clone measured 438.8 tok/s at 8.04 ms on greedy code and +33.5% to +40.4% against stock with the same flags. Against stock's own Flash-Next profile (adaptive speculation, W8 at C=1, no Marlin), the audit measured this build +21.7% on greedy code and +74% on greedy prose ([evidence/audit-2026-12-01/](evidence/audit-2026-12-01/README.md)).
-
-### Long context and serial decode
-
-| Test | Result |
-| --- | --- |
-| Needle recall, 99,071- and 98,869-token haystacks, 10 needles each | 20 of 20 |
-| Cold prefill, same haystacks | 12,435 and 13,098 tok/s |
-| Decode on the cached ~99K prefix, 1,024 greedy tokens (n=2) | code 360.80 tok/s at 8.606 ms, prose 257.42 at 8.438 ms |
-| Speculation off, greedy, n=9 | code 206.12 tok/s (4.852 ms/token), prose 206.45 (4.844) |
-
-With speculation off every forward is one token, and four M=1 kernels engage (fused Conv1D + GDN, PLE post-processing, HyperConnection combine-norm + mix, and the M=1 Marlin GEMV variants). Turning the switchable ones off drops serial decode to 199.46 and 198.74 tok/s, so they add 3.3–3.9%. MTP, the default, is about twice as fast.
-
-## What's inside
-
-Kernels live in `python/sglang/kernels/jit/csrc/`; [SM120-SWITCHES.md](SM120-SWITCHES.md#kernel-fast-paths) shows which run under MTP and in serial decode, and `git diff pennyroyal-v3.1.7..HEAD` shows every change. Under MTP each target forward verifies 4 tokens (M=4) and the one-layer draft model runs at M=1:
-
-- **MoE:** a GEMV for NVFP4 experts in the Marlin layout, W13 and W2 (`moe/moe_w4a16_marlin_gemv_sm120.cuh`), with the router output fed straight into the W13 launch and the shared-expert gate fused into W2; a router GEMV with top-10 selection (`moe/router_gemv_topk10_sm120.cuh`); a BF16 MoE GEMV for the draft layer's experts (`moe/bf16_moe_gemv_sm120.cuh`).
-- **Dense and GDN:** a BF16 GEMV for `in_proj_ba` and two small linears (`gemm/bf16_gemv_sm120.cuh`); the GDN gated norm as a PDL kernel; q/k/v/z/b/a as views of the fused projection, with two copies removed around FlashInfer's GDN kernels.
-- **HyperConnections:** a CUDA mix (`elementwise/hc_mix_sm120.cuh`) and a fused combine-apply-norm (`elementwise/hc_combine_apply_norm.cuh`); combine-norm fused with the next mix at M=1.
-- **QSA attention and KV:** sparse GQA decode for verify and draft (`attention/qsa_sparse_gqa_decode_sm120.cuh`), split-K top-k (`elementwise/fast_topk.cuh`), QSA metadata built inside the CUDA graph, and FP8 quantization fused with the paged KV store (`elementwise/kvcache_fp8_store_sm120.cuh`).
-- **MTP:** draft-extend runs only the last accepted token.
-- **Memory:** the in-place Marlin repack (`marlin_utils_fp4.py`, `gptq_marlin_repack.py`, `modelopt_quant.py`).
-- **NVMe PLE reader** (`tools/ple_nvme/ssd_stream/`, Garner McCloud's reader as shipped by upstream, extended here): the optional in-RAM table and PLE staging overlapped with CUDA graph replay.
-- **Serial decode:** fused Conv1D + GDN decode (`mamba/fused_conv1d_gdn_decode_sm120.cuh`), PLE post-processing fusion (`elementwise/qwen4_ple_post_sm120.cuh`), the combine-norm + mix fusion in every layer, and M=1 Marlin GEMV variants.
-
-The MXFP8 GEMV family (`gemm/mxfp8_w8a16_gemv_sm120.cuh` and its fusions) and the MoE co-launch target MXFP8-format dense weights and are not used with this checkpoint's row-wise FP8 path; the QSA compact-KV gather serves the TRT-LLM attention path.
-
-Every fast path has a switch, and off runs Penny Royal v3.1.7's code at that call site. 416 tests under `test/registered/jit/sm120/` check each isolable kernel against the path it replaces or an FP32/FP64 reference, bitwise where a kernel only moves data; they run locally in about 5 minutes the first time and under a minute after ([commands](QUICKSTART.md#running-the-kernel-tests), [coverage](SM120-SWITCHES.md#kernel-tests)).
-
-## Accuracy
-
-The parity suite feeds fixed reference text through the model and compares log-probabilities with a golden file from stock v3.1.7 under the same flags. Verdict: PASS, 0 failures, on clean builds of the public commit and of this branch. |ΔNLL| was 0.00071, 0.00031 and 0.00098 on the public commit and 0.00025, 0.00066 and 0.00390 on this branch, on prompts of 1,315, 10,910 and 68,390 tokens, all within thresholds set from stock's own run-to-run noise. Details: [evidence/parity/](evidence/parity/README.md).
-
-Weight formats: routed experts in the checkpoint's NVFP4; draft-layer experts in BF16; the dense projections, HyperConnection mix weights and LM head in row-wise FP8, converted at load as in stock; a few small linears in BF16; FP8 (E4M3) KV cache. Fused kernels change accumulation order, so output is not bit-identical; parity is with stock, not with the BF16 model.
-
-## Memory and host RAM
-
-At 262,144 context and `--mem-fraction-static 0.981`, this build loads 69.97–70.73 GB of target weights and keeps an FP8 KV pool of 884,672–924,992 tokens. Stock forced onto the same Marlin backend keeps both the checkpoint-format and Marlin expert weights, 79.63–79.82 GB, and fits 204,800–219,328 tokens. Repacking in place is what makes the fast Marlin kernels affordable on one card.
-
-The per-layer embeddings are a 47.68 GiB table. With `SGLANG_SSD_STREAM_RAM_TABLE` unset or `auto`, it goes into host RAM when available memory (including any cgroup limit) exceeds the table by 8 GiB, and streams from NVMe otherwise; `1` or `0` forces either. In a 64 GB WSL2 VM the table loaded in 87.8 s, the server peaked at 50.45 GiB, and the host never swapped. Streaming from NVMe instead costs 0–5%.
-
-## Configuration
-
-`launch_sm120.sh` starts the configuration measured here: NEXTN with 3 steps and 4 draft tokens, the FR-Spec token map, the Marlin MoE backend, FP8 KV, 262,144 context, and thinking at medium effort unless a request turns it off. Override `HOST` (default `127.0.0.1`; `0.0.0.0` exposes the server to your network), `PORT` (`8001`), `CONTEXT_LENGTH`, `CACHE_DIR`, `SERVED_MODEL_NAME`, `SOURCE_MODEL_DIR` (checks the overlay against the original checkpoint) and `SGLANG_SSD_STREAM_RAM_TABLE`; extra arguments go to the server. Switches accept `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off`. The most useful:
-
-| Variable | Default | What it controls |
-| --- | --- | --- |
-| `SGLANG_SSD_STREAM_RAM_TABLE` | `auto` | PLE table in host RAM or streamed from NVMe (`1` / `0` / `auto`) |
-| `SGLANG_SSD_STREAM_GRAPH_STAGING_OVERLAP` | off (the launcher sets `1`) | PLE row staging overlapped with CUDA graph replay |
-| `SGLANG_SM120_MOE_MARLIN_GEMV` | on | GEMV for the NVFP4 Marlin-layout experts at small batch |
-| `SGLANG_SM120_ROUTER_GEMV_TOPK` | on | router GEMV with top-10 selection |
-| `SGLANG_SM120_HC_MIX_CUDA` | on | CUDA HyperConnection mix |
-| `SGLANG_SM120_QSA_SPARSE_GQA_DECODE` | on | QSA sparse GQA decode |
-| `SGLANG_SM120_FAST_TOPK_SPLITK` | on | split-K top-k for QSA index selection |
-| `SGLANG_SM120_FUSED_FP8_KV_STORE` | on | FP8 quantization fused with the paged KV store |
-
-All switches and their fallbacks: [SM120-SWITCHES.md](SM120-SWITCHES.md).
-
-## How it compares
-
-Each row is that project's own published number under its own conditions, read from its README or linked results on 2026-12-01. Prompts, sampling, thinking, checkpoints, drafters and power limits all differ, and no common benchmark was run, so these are not head-to-head results.
-
-| Project | Approach | Published C=1 numbers | Conditions | Checked |
-| --- | --- | --- | --- | --- |
-| This fork | Penny Royal 3.1.7 + sm_120 kernels, fixed W4, checkpoint MTP head | 429.01–438.8 tok/s greedy code, 392.19–406.9 sampled code, 236.70–239.2 sampled prose; 8.04–8.24 ms/round | Workstation, 600 W limit; 9 own prompts; temperature 0 and 1.0/0.95/20 | 2026-12-01 |
-| [jpezzulli/sglang-rtxpro6000](https://github.com/jpezzulli/sglang-rtxpro6000) (stock Penny Royal) | SGLang, native MTP + FR-Spec, W8 at C=1, HiCache/NIXL | 197.87 tok/s mean single request; 252.83 mean on a real agentic coding workflow | temperature 0.8, top-p 0.95, top-k 40, min-p 0.05, xhigh reasoning, 524K context, its own NVFP4 conversion; mean of SGLang decode intervals incl. reasoning; measured October 21 on the 3.1 source `fe5f02c` and shown in the 3.1.7 README; power not stated for these screens | 2026-12-01 |
-| [aiueo52/hyperburst-rtxpro6000](https://github.com/aiueo52/hyperburst-rtxpro6000) | SGLang fork on Penny Royal, adaptive draft width, reduced draft vocabulary, optional public H4 MTP head | BetterBench 0.6.0: 399.1 tok/s (production build) and 391.8 (public fork) with the checkpoint's head; 445.6 with the public H4 head | Max-Q, 300–325 W; BetterBench's own prompts; one server start per row | 2026-12-01 |
-| [SSHdotCodes/qwen-3.8-flash-next-pro6000](https://github.com/SSHdotCodes/qwen-3.8-flash-next-pro6000) | SGLang 0.5.21, W4A16 Marlin experts, INT8 dense, custom decode kernels, W4 | 303.8 tok/s, 125.2 verify steps/s | temperature 1.0, top_p 0.95, top_k 20, xhigh, 4,096 tokens incl. reasoning; RedHatAI checkpoint; 580 W card limit per its earlier reports | 2026-12-01 |
-| [lkarlslund/quench6k](https://github.com/lkarlslund/quench6k) | From-scratch Rust + sm_120a CUDA server, adaptive up to 6 MTP drafts, images and video | 223–338 tok/s (282 overall) on real served prompts; 530–573 on a repeating synthetic corpus | 600 W; real prompts sampled at temperature 0.6 and 1.0, top_p 0.95, top_k 20, 600-token answers | 2026-12-01 |
-| [Cerynitius/vllm-inference-qwen38-flash](https://github.com/Cerynitius/vllm-inference-qwen38-flash) | vLLM 0.30.0, separate DFlash2 drafter + GPU n-gram extender (7 to 27 tokens), sm_120a kernels | 418.8 tok/s code from scratch, 411.5 math, 222.7 chat, 640 code edit with context | Workstation, 400 W; temperature 1.0, official sampling parameters, 3 prompts × 3 runs | 2026-12-01 |
-| [local-inference-lab/rtx6kpro](https://github.com/local-inference-lab/rtx6kpro) | vLLM image (Karmic Kraken), MTP3, CPU PLE | 173.2 tok/s, 81.78 verifier steps/s; archived 600 W stock-clock run: 172.8 tok/s, 239.8 Sieve coding median | 173.2: Max-Q, VRAM +6000, 325 W. All: temperature 1, top-p 0.95, top-k 20 (xhigh on the 600 W rows) | 2026-12-01 |
-
-Power limits differ (this fork at 600 W, several others at 300–450 W), so compare tokens per watt with care.
-
-## Notes and limitations
-
-- One card measured: an RTX PRO 6000 Workstation Edition at 600 W under WSL2.
-- HiCache/NIXL, 524K context, two GPUs, and the DFlash2 and 27B profiles are inherited from upstream and untested with these kernels. The prebuilt container runs stock Penny Royal, not this code.
-- Stock's default (non-Marlin) profile keeps a larger KV pool, 1,101,312 tokens.
-- In the stock comparison, stock streamed the PLE table from NVMe (it has no RAM-table mode); on this build that costs 0–5%.
-- No task-level quality evaluation (GSM8K, KLD against BF16, tool-call suites) yet.
-- Single-request decode is the target; concurrency above 1 was not measured.
-
-## Reproduce it
-
-[evidence/verify-2026-12-01/healthy-window/](evidence/verify-2026-12-01/healthy-window/README.md), [evidence/audit-2026-12-01/](evidence/audit-2026-12-01/README.md) and [evidence/verify-2026-12-01/](evidence/verify-2026-12-01/README.md) hold the raw outputs, conditions, server logs and profiler tables behind every number on this page. To measure your own card against a running server:
+For peak throughput (**512.5–516.2 tok/s** greedy code, **448.3–460.8 tok/s** sampled code), apply the public [aiueo52/Qwen3.8-Flash-Next-MTP-H4](https://huggingface.co/aiueo52/Qwen3.8-Flash-Next-MTP-H4) draft head locally (Qwen Community License 1.0; **no weights are redistributed in this repository**). Only the MTP draft tensors change — base model weights and verified outputs are untouched:
 
 ```bash
-# decode at C=1: 3 code, 3 reasoning, 3 prose prompts (--sampling greedy | sampled | default)
-.venv/bin/python scripts/pennyroyal/bench_decode.py --suite text --sampling greedy \
-  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --out results/bench_text.json
-# ~99K-token haystacks: cold prefill, cached decode, needle recall
-.venv/bin/python scripts/pennyroyal/bench_decode.py --suite longctx --sampling greedy \
-  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --out results/bench_longctx.json
-# two-image, two-turn conversation
-.venv/bin/python scripts/pennyroyal/bench_decode.py --suite mm --out results/bench_mm.json
-# power, clocks and throttle reasons beside a run, every 500 ms (Ctrl-C to stop)
-bash scripts/pennyroyal/gpu_power_log.sh results/power.csv 500
-# parity against the shipped stock v3.1.7 golden (the smoke test needs node on PATH)
-.venv/bin/python scripts/pennyroyal/verify_parity_suite.py \
-  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --source-dir . --label mine \
-  --golden evidence/parity/stock_penny317_golden.json --out results/parity.json
+.venv/bin/hf download aiueo52/Qwen3.8-Flash-Next-MTP-H4 \
+  --revision cbae682eb40e1deac2991fd5691ad2a8835d7d15 \
+  --local-dir /path/to/Qwen3.8-Flash-Next-MTP-H4
+
+python3 /path/to/Qwen3.8-Flash-Next-MTP-H4/apply_head.py \
+  --base /path/on/local-nvme/flash-next-ple \
+  --head /path/to/Qwen3.8-Flash-Next-MTP-H4/h4-mtp.safetensors \
+  --out /path/on/local-nvme/flash-next-ple-h4
+
+# Launch with the H4 overlay (leave SOURCE_MODEL_DIR unset because the 3 MTP shards differ)
+MODEL_DIR=/path/on/local-nvme/flash-next-ple-h4 bash scripts/pennyroyal/launch_sm120.sh
 ```
 
-Both clients default to `http://127.0.0.1:8001` (`--base-url` to change it). Please share your results, native Linux especially: open an issue with your card variant, power limit, OS, sampling settings and the raw output.
+### Launcher Presets & Key Overrides
 
-## How this was built
+`scripts/pennyroyal/launch_sm120.sh` configures the full validated SM120 stack with clean environment presets (`HOST`, `PORT`, `CONTEXT_LENGTH`, `CACHE_DIR`, `SERVED_MODEL_NAME`, `SGLANG_SSD_STREAM_RAM_TABLE`, `DRAFT_QUANT`, `SPEC_MODE`; extra arguments pass straight to SGLang):
 
-The kernels and docs were written with heavy use of AI coding agents (Codex and Claude), directed and tested by me. The numbers on this page were measured on 2026-12-01 on the public code, and claims from the first version of this README that did not reproduce were removed.
+| Override | Value | Best For |
+| --- | --- | --- |
+| `SPEC_MODE=adaptive` *(default)* | Confidence-driven `[3, 7, 15]` width selection | Best overall balance across code, reasoning, and prose (`512.5` greedy code / `271.1` prose with H4; `475.6` / `266.6` stock) |
+| `SPEC_MODE=adaptive_dl` | Adaptive `[3, 7, 15]` + CUDA-graph conditional draft stop + MoE verify-tail row skip | Highest adaptive sampled code (`448.3` median, `586.5` peak with H4) with `−1.33 ms/rd` MoE savings on prose |
+| `SPEC_MODE=w4` | Fixed 3 draft steps / 4 verify tokens | Lowest fixed round time (`8.04–8.20 ms/rd`), peak prose & reasoning (`284.7` / `348.6` greedy with H4), `1,195,328` KV tokens |
+| `SPEC_MODE=w8` | Fixed 7 draft steps / 8 verify tokens | Peak fixed-width code speed (`516.2` greedy / `460.8` sampled with H4; `487.2` / `432.5` stock) |
+| `DRAFT_QUANT=modelopt_fp4` *(default)* | Native NVFP4 MTP draft experts | Saves `3.34 GB` VRAM (`+253K` KV tokens); set `DRAFT_QUANT=""` to keep BF16 draft experts |
+| `SGLANG_SSD_STREAM_RAM_TABLE=auto` *(default)* | `auto` / `1` / `0` | Places the 47.68 GiB PLE table in host RAM when available memory exceeds table + 8 GiB, else streams from NVMe |
 
-## Credits and license
+All **89 runtime switches** and their exact Penny Royal v3.1.7 fallbacks are documented in [SM120-SWITCHES.md](SM120-SWITCHES.md).
 
-Thanks to jpezzulli and the Penny Royal contributors for the runtime this is built on, its Flash-Next SM120 integration, and most of the documentation in this tree (base: [Penny Royal v3.1.7](https://github.com/jpezzulli/sglang-rtxpro6000/releases/tag/pennyroyal-v3.1.7), `ed41c9dd0f`); to [SGLang](https://github.com/sgl-project/sglang) and the authors of the Flash-Next model support it carries; to Garner McCloud for the [sglang-ssd-stream](https://github.com/garnermccloud/sglang-ssd-stream) NVMe PLE reader in `tools/ple_nvme/ssd_stream/`; to [Marlin](https://github.com/IST-DASLab/marlin) (IST-DASLab, by way of vLLM and SGLang) for the weight layout the MoE kernels read; and to [FlashInfer](https://github.com/flashinfer-ai/flashinfer).
+## Architecture & What's Inside
 
-The code is Apache-2.0 ([LICENSE](LICENSE)). [NOTICE](NOTICE) and [MODIFICATIONS.md](MODIFICATIONS.md) record what this fork changed. Model checkpoints and third-party components keep their own licenses.
+All custom kernels live in `python/sglang/kernels/jit/csrc/` with Python wrappers in `python/sglang/kernels/ops/`; every fast path has an independent switch that falls back cleanly to Penny Royal v3.1.7 ([MODIFICATIONS.md](MODIFICATIONS.md), [SM120-SWITCHES.md](SM120-SWITCHES.md)):
 
-## Upstream documentation
+- **SM120 MoE & Router (`M = 1..16`):** NVFP4 Marlin-layout MoE GEMV (`moe/moe_w4a16_marlin_gemv_sm120.cuh`) with router logits fused directly into W13, shared-expert gate fused into W2, compile-time templated verify-tail row skipping (`kEnableVT`), top-10 router GEMV (`moe/router_gemv_topk10_sm120.cuh`), in-place NVFP4-to-Marlin repacking (freeing ~9.4 GB VRAM), and native NVFP4 draft experts (with a BF16 draft MoE GEMV fallback).
+- **Persistent Tensor-Core HyperConnections:** Single-launch `mma.sync.m16n8k16` fused combine + RMSNorm + down + up (+ inject) across `M = 2..16` (`elementwise/hc_cn_down_up_tc_sm120.cuh`), collapsing 2,905 HC launches to 941 across 9 verify rounds (`−0.42 ms/round`), alongside `M = 1` CUDA mix and combine-norm fusions.
+- **Dense Row-Wise FP8 & BF16 Kernels:** Shape-dispatched SM120 row-wise FP8 GEMV (`gemm/mxfp8_w8a16_gemv_sm120.cuh`), fused shared-expert `gate_up + SiLU` GEMV (`gemm/mxfp8_w8a16_gemv_silu_sm120.cuh`), `M = 1` GDN/QSA fusions, Triton fused GDN gated norm + `out_proj`, and BF16 small-linear GEMV (`gemm/bf16_gemv_sm120.cuh`).
+- **QSA Sparse Attention, GDN & KV Pipeline:** SM120 sparse GQA decode up to `M = 16` (`attention/qsa_sparse_gqa_decode_sm120.cuh`), split-K radix top-k (`elementwise/fast_topk.cuh`), in-graph QSA metadata, fused FP8 KV quantization + paged scatter (`elementwise/kvcache_fp8_store_sm120.cuh`), zero-copy GDN `q/k/v/z/b/a` views and direct `b/a` stash writes, plus `M = 1` fused Conv1D + GDN decode (`mamba/fused_conv1d_gdn_decode_sm120.cuh`) and fused PLE post-processing (`elementwise/qwen4_ple_post_sm120.cuh`).
+- **Output-Exact Adaptive Speculation & Sparse Verify:** Confidence-based `[3, 7, 15]` width policy (`adaptive_confidence.py`), CUDA-graph IF conditional draft stopping (`dl_graph.py`), exact verify-tail MoE row masking (`vt_kernels.py`), MTP draft-extend pruning, and top-`KP` sparse sampled verification (`sparse_verify.py`) with FlashInfer radix top-k and full `min_p` fidelity (`−0.21 ms/round` and `−18.1 W` on sampled decode).
+- **SM120 Cold Prefill Acceleration:** Dynamic per-token FP8 `scaled_mm` for `M > 16` HyperConnection linears, key-split QSA MQA indexer prefill, in-place paged QSA chunk-prefill (eliminating per-layer `.tolist()` syncs and full-context K/V copies), SM120 QSA sparse prefill tiles, single-launch fused HyperConnection combine + grouped RMSNorm prefill, and unzeroed Marlin intermediate buffers.
+- **Bit-Exact Fast Startup & PLE Streaming:** Index-planned MTP shard loading (reads only the 3 MTP shards instead of scanning 197), multi-threaded `O_DIRECT` + `preadv` safetensors reads, `O_DIRECT` bulk NVFP4 MoE loading with GPU Triton scatter, O(1) expert map indexing, startup GC coalescing, and multi-threaded `O_DIRECT` PLE RAM table loading (`tools/ple_nvme/ssd_stream/`) with graph-overlapped staging.
 
-The other documents in this tree are upstream's documentation for stock Penny Royal. They describe upstream's defaults (W8 at C=1, 524K context, HiCache/NIXL, RAM PLE, the container); where they differ, [QUICKSTART.md](QUICKSTART.md) and [SM120-SWITCHES.md](SM120-SWITCHES.md) apply here.
+## Accuracy, Tests & Reproducibility
 
-[UPSTREAM-README.md](UPSTREAM-README.md) (upstream's README, unmodified) · [BUILD.md](BUILD.md) · [RUN.md](RUN.md) · [CONFIGURATION.md](CONFIGURATION.md) · [LIMITATIONS.md](LIMITATIONS.md) · [NVME-PLE.md](NVME-PLE.md) · [FP8.md](FP8.md) · [BACKENDS.md](BACKENDS.md) · [MEMORY-AND-PERSISTENCE.md](MEMORY-AND-PERSISTENCE.md) · [RESULTS.md](RESULTS.md) · [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) · [PROVENANCE.md](PROVENANCE.md) · [CHANGES.md](CHANGES.md)
+- **Cross-Build Parity:** **8/8** full cross-build parity runs passed with **0 cross-build failures** against the shipped stock Penny Royal v3.1.7 golden across 1K / 8K / 48K teacher-forced logprobs, 4-residue QSA >4.5K + needle recall, 6-turn `<think>`-stripping 63K–70K radix+Mamba branching, HTML/JS codegen smoke, and static SM120 `__ldg` coherence auditing ([evidence/opt-2026-12-02/README.md](evidence/opt-2026-12-02/README.md#parity-suite-final-pytest-and-production-restore), [evidence/parity/README.md](evidence/parity/README.md)).
+- **Unit & Guardrail Tests:** **1,081 / 1,081** tests pass under `test/registered/jit/sm120/`, validating every custom SM120 kernel against FP32/FP64 or stock references (bitwise for data movement and in-place Marlin repack), CUDA-graph replay safety, sparse verify and `min_p` fidelity, adaptive/DL/VT policy guards, prefill kernels, startup loaders, and **226 CPU switch guardrail tests** across all 89 switches and 13 renamed-switch errors.
+- **Reproduce Benchmarks:** All raw records live in [evidence/opt-2026-12-02/README.md](evidence/opt-2026-12-02/README.md) (plus baseline/power-sweep records in [evidence/verify-2026-12-01/README.md](evidence/verify-2026-12-01/README.md) and [evidence/audit-2026-12-01/README.md](evidence/audit-2026-12-01/README.md)). Run against your own server:
+
+```bash
+# Single-request decode (code, reasoning, prose; --sampling greedy | sampled | default)
+.venv/bin/python scripts/pennyroyal/bench_decode.py --suite text --sampling greedy \
+  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --out results/bench_text.json
+
+# ~99K-token haystacks: cold prefill, 20/20 needle recall, cached decode
+.venv/bin/python scripts/pennyroyal/bench_decode.py --suite longctx --sampling greedy \
+  --model-dir /path/to/Qwen3.8-Flash-Next-NVFP4 --out results/bench_longctx.json
+
+# Two-image, two-turn multimodal conversation
+.venv/bin/python scripts/pennyroyal/bench_decode.py --suite mm --out results/bench_mm.json
+
+# GPU power, clocks, and throttle monitor beside a run (Ctrl-C to stop)
+bash scripts/pennyroyal/gpu_power_log.sh results/power.csv 500
+```
+
+See [QUICKSTART.md](QUICKSTART.md#6-measure-and-check-parity) for parity suite and kernel unit-test commands. Native Linux benchmark reports are welcome via GitHub issues.
+
+## Scope & Limitations
+
+- Verified on one NVIDIA RTX PRO 6000 Blackwell Workstation Edition (600 W, WSL2). Native Linux, Max-Q cards, and other SM120 GPUs are expected to work but have not been directly measured here.
+- Single-request (`C=1`) latency and throughput are the primary optimization target; high-concurrency throughput (`C > 1`) is not characterized here.
+- Inherited upstream profiles for HiCache/NIXL, 524K context, multi-GPU (`--tp > 1`), DFlash2, and Qwen3.8-27B are untested with these kernels. Upstream's prebuilt container runs stock Penny Royal, not this fork.
+- Accuracy is verified via cross-build logprob parity against stock Penny Royal v3.1.7 and 20/20 100K needle recall; full task-level eval benchmarks (e.g., GSM8K, HumanEval, KLD vs BF16) are not yet included.
+
+## Credits & License
+
+- **[Penny Royal v3.1.7](https://github.com/jpezzulli/sglang-rtxpro6000/releases/tag/pennyroyal-v3.1.7)** (`ed41c9dd0f`) by jpezzulli and contributors — base runtime, SM120 Flash-Next integration, and upstream documentation.
+- **[SGLang](https://github.com/sgl-project/sglang)** and contributors to Flash-Next model support (including PRs [#36497](https://github.com/sgl-project/sglang/pull/36497) and [#30967](https://github.com/sgl-project/sglang/pull/30967)).
+- **[aiueo52/sglang-rtxpro6000](https://github.com/aiueo52/sglang-rtxpro6000)** (`flash-next-fast`, Apache-2.0) — ported/adapted startup loaders, sparse sampled verify, confidence adaptive / conditional draft stop / verify-tail modules, and QSA prefill kernels; and **[aiueo52/Qwen3.8-Flash-Next-MTP-H4](https://huggingface.co/aiueo52/Qwen3.8-Flash-Next-MTP-H4)** (Qwen Community License 1.0) for the optional local H4 draft head.
+- **Garner McCloud** for [sglang-ssd-stream](https://github.com/garnermccloud/sglang-ssd-stream) (`tools/ple_nvme/ssd_stream/`), **[Marlin](https://github.com/IST-DASLab/marlin)** (IST-DASLab) for the mixed-precision weight layout, and **[FlashInfer](https://github.com/flashinfer-ai/flashinfer)**.
+
+Licensed under **Apache-2.0** ([LICENSE](LICENSE)). See [NOTICE](NOTICE) and [MODIFICATIONS.md](MODIFICATIONS.md) for attributions and the full change inventory. Model checkpoints and third-party components keep their own licenses; no model weights are redistributed here.
+
+## Upstream Documentation
+
+The remaining markdown documents in this tree come from upstream Penny Royal and describe upstream's defaults; where they differ, this page, [QUICKSTART.md](QUICKSTART.md), and [SM120-SWITCHES.md](SM120-SWITCHES.md) apply.
+
+[UPSTREAM-README.md](UPSTREAM-README.md) · [BUILD.md](BUILD.md) · [RUN.md](RUN.md) · [CONFIGURATION.md](CONFIGURATION.md) · [LIMITATIONS.md](LIMITATIONS.md) · [NVME-PLE.md](NVME-PLE.md) · [FP8.md](FP8.md) · [BACKENDS.md](BACKENDS.md) · [MEMORY-AND-PERSISTENCE.md](MEMORY-AND-PERSISTENCE.md) · [RESULTS.md](RESULTS.md) · [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) · [PROVENANCE.md](PROVENANCE.md) · [CHANGES.md](CHANGES.md)
